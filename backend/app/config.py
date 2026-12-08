@@ -23,10 +23,21 @@ class Settings(BaseSettings):
     
     # Biometric Thresholds
     FACE_SIMILARITY_THRESHOLD: float = float(os.getenv("FACE_SIMILARITY_THRESHOLD", "0.45"))
-    
+
+    # Voice biometric settings
+    VOICE_SIMILARITY_THRESHOLD: float = float(os.getenv("VOICE_SIMILARITY_THRESHOLD", "0.55"))
+    VOICE_MIN_DURATION_SEC: float = float(os.getenv("VOICE_MIN_DURATION_SEC", "1.0"))
+    VOICE_MAX_DURATION_SEC: float = float(os.getenv("VOICE_MAX_DURATION_SEC", "30.0"))
+    VOICE_SAMPLE_RATE: int = int(os.getenv("VOICE_SAMPLE_RATE", "16000"))
+    WHISPER_MODEL_SIZE: str = os.getenv("WHISPER_MODEL_SIZE", "tiny")
+    CHALLENGE_MATCH_THRESHOLD: float = float(os.getenv("CHALLENGE_MATCH_THRESHOLD", "0.70"))
+    VOICE_MODEL_DIR: str = os.getenv(
+        "VOICE_MODEL_DIR",
+        str(Path(__file__).resolve().parent.parent / "pretrained_models" / "speechbrain")
+    )
+
     # Dataset path for gallery / probe validation
     DATASET_PATH: str = os.getenv("DATASET_PATH", r"C:\Users\sahit\Downloads\MSU_AVIS\MSU_AVIS")
-    
     # Upload folder
     UPLOAD_DIR: str = str(Path(__file__).resolve().parent.parent / "uploads")
     

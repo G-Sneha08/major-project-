@@ -1,8 +1,8 @@
 import os
 import uuid
 import json
-from datetime import datetime
-from typing import Optional, List
+from datetime import datetime, timezone
+from typing import List
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
@@ -14,8 +14,6 @@ from app.schemas.user import (
     EnrollmentResponse,
     VerificationResponse,
     AuthLogResponse,
-    FaceEnrollRequest,
-    FaceVerifyRequest
 )
 from app.core.face_engine import face_engine
 from app.core.similarity import evaluate_face_verification
@@ -149,7 +147,7 @@ async def enroll_face(
         raise HTTPException(status_code=400, detail="Could not read valid image frame.")
 
     try:
-        embedding, quality_score, metadata = face_engine.extract_face_embedding(img)
+        embedding, quality_score, _ = face_engine.extract_face_embedding(img)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
 
@@ -163,7 +161,7 @@ async def enroll_face(
         BiometricTemplate.modality == "face"
     ).first()
 
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
     if existing_template:
         existing_template.encrypted_embedding = ciphertext
         existing_template.iv_nonce = nonce_hex
@@ -291,7 +289,7 @@ async def verify_face(
 
     # Create audit record
     attempt_id = str(uuid.uuid4())
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
     auth_log = AuthLog(
         attempt_id=attempt_id,
         user_id=target_user_id,

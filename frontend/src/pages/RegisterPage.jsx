@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { UserPlus, Users, CheckCircle2, AlertCircle, ArrowRight, ScanFace } from 'lucide-react';
+import { UserPlus, Users, CheckCircle2, AlertCircle, ScanFace, Mic } from 'lucide-react';
 
-export default function RegisterPage({ onUserSelectForEnroll }) {
+export default function RegisterPage({ onUserSelectForEnroll, onUserSelectForVoiceEnroll }) {
   const [userId, setUserId] = useState('');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -163,6 +163,7 @@ export default function RegisterPage({ onUserSelectForEnroll }) {
                     <th style={{ padding: '0.65rem 0.5rem' }}>Subject ID</th>
                     <th style={{ padding: '0.65rem 0.5rem' }}>Full Name</th>
                     <th style={{ padding: '0.65rem 0.5rem' }}>Face Template</th>
+                    <th style={{ padding: '0.65rem 0.5rem' }}>Voice Template</th>
                     <th style={{ padding: '0.65rem 0.5rem', textAlign: 'right' }}>Action</th>
                   </tr>
                 </thead>
@@ -180,15 +181,32 @@ export default function RegisterPage({ onUserSelectForEnroll }) {
                           <span className="badge badge-warning">Pending</span>
                         )}
                       </td>
+                      <td style={{ padding: '0.75rem 0.5rem' }}>
+                        {u.is_voice_enrolled ? (
+                          <span className="badge badge-success">Enrolled (AES)</span>
+                        ) : (
+                          <span className="badge badge-warning">Pending</span>
+                        )}
+                      </td>
                       <td style={{ padding: '0.75rem 0.5rem', textAlign: 'right' }}>
-                        <button
-                          className="btn btn-secondary"
-                          style={{ fontSize: '0.78rem', padding: '0.35rem 0.75rem' }}
-                          onClick={() => onUserSelectForEnroll(u.user_id)}
-                        >
-                          <ScanFace size={14} />
-                          {u.is_face_enrolled ? 'Re-enroll' : 'Enroll'}
-                        </button>
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.4rem' }}>
+                          <button
+                            className="btn btn-secondary"
+                            style={{ fontSize: '0.78rem', padding: '0.35rem 0.75rem' }}
+                            onClick={() => onUserSelectForEnroll(u.user_id)}
+                          >
+                            <ScanFace size={14} />
+                            {u.is_face_enrolled ? 'Face' : 'Face Enroll'}
+                          </button>
+                          <button
+                            className="btn btn-secondary"
+                            style={{ fontSize: '0.78rem', padding: '0.35rem 0.75rem' }}
+                            onClick={() => onUserSelectForVoiceEnroll(u.user_id)}
+                          >
+                            <Mic size={14} />
+                            {u.is_voice_enrolled ? 'Voice' : 'Voice Enroll'}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}

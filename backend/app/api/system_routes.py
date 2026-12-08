@@ -1,6 +1,5 @@
-import os
 from pathlib import Path
-from typing import List, Dict, Any
+from typing import Dict, Any
 import cv2
 from fastapi import APIRouter, HTTPException, Response
 from app.config import settings
@@ -15,7 +14,7 @@ def get_system_status() -> Dict[str, Any]:
     db_ok = False
     db_type = "unknown"
     try:
-        with engine.connect() as conn:
+        with engine.connect():
             db_ok = True
             db_type = "MySQL" if "mysql" in str(engine.url) else "SQLite"
     except Exception as e:

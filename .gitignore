@@ -32,3 +32,5 @@ backend/uploads/*
 .idea/
 Thumbs.db
 .DS_Store
+# Downloaded pretrained voice models
+backend/pretrained_models/

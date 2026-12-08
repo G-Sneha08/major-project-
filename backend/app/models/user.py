@@ -1,7 +1,12 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from sqlalchemy import Column, Integer, String, Float, Text, LargeBinary, DateTime, ForeignKey
 from sqlalchemy.orm import relationship
 from app.database import Base
+
+
+def _utc_now_naive() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
 
 class User(Base):
     __tablename__ = "users"
@@ -10,7 +15,7 @@ class User(Base):
     user_id = Column(String(64), unique=True, index=True, nullable=False)
     full_name = Column(String(128), nullable=False)
     email = Column(String(128), unique=True, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=_utc_now_naive)
 
     # Relationships
     templates = relationship("BiometricTemplate", back_populates="user", cascade="all, delete-orphan")
@@ -33,8 +38,8 @@ class BiometricTemplate(Base):
     quality_score = Column(Float, nullable=True, default=1.0)
     source_filename = Column(String(255), nullable=True)
     
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=_utc_now_naive)
+    updated_at = Column(DateTime, default=_utc_now_naive, onupdate=_utc_now_naive)
 
     user = relationship("User", back_populates="templates")
 
@@ -55,6 +60,17 @@ class AuthLog(Base):
     is_match = Column(Integer, nullable=False, default=0)  # 1 genuine match, 0 mismatch / impostor
     quality_score = Column(Float, nullable=True)
     details_json = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=_utc_now_naive)
 
     user = relationship("User", back_populates="auth_logs")
+
+
+class VoiceChallenge(Base):
+    __tablename__ = "voice_challenges"
+
+    challenge_id = Column(String(64), primary_key=True)
+    phrase = Column(String(255), nullable=False)
+    purpose = Column(String(32), nullable=False, default="verification")
+    created_at = Column(DateTime, nullable=False, default=_utc_now_naive)
+    expires_at = Column(DateTime, nullable=False)
+    consumed_at = Column(DateTime, nullable=True)

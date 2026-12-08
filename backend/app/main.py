@@ -4,10 +4,10 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 from app.database import engine, Base
-from app.models import user as user_models
 from app.api.face_routes import router as face_router
 from app.api.system_routes import router as system_router
 from app.core.face_engine import face_engine
+from app.api.voice_routes import router as voice_router
 
 logging.basicConfig(
     level=logging.INFO,
@@ -16,9 +16,9 @@ logging.basicConfig(
 logger = logging.getLogger("biometric_auth")
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(_app: FastAPI):
     # Startup: create tables
-    logger.info("Initializing database tables...")
+    logger.info("Initializing database tables for %s...", _app.title)
     Base.metadata.create_all(bind=engine)
     logger.info("Database tables initialized successfully.")
     
@@ -49,6 +49,7 @@ app.add_middleware(
 # Register API v1 routes
 app.include_router(face_router, prefix=settings.API_V1_STR)
 app.include_router(system_router, prefix=settings.API_V1_STR)
+app.include_router(voice_router, prefix=settings.API_V1_STR)
 
 @app.get("/")
 def root():

@@ -1,10 +1,8 @@
 import base64
-import io
 import logging
 from typing import Optional, Tuple, Dict, Any
 import cv2
 import numpy as np
-from PIL import Image
 from insightface.app import FaceAnalysis
 
 logger = logging.getLogger(__name__)

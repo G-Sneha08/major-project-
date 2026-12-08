@@ -4,6 +4,8 @@ import RegisterPage from './pages/RegisterPage';
 import FaceEnrollPage from './pages/FaceEnrollPage';
 import FaceVerifyPage from './pages/FaceVerifyPage';
 import DashboardPage from './pages/DashboardPage';
+import VoiceEnrollPage from './pages/VoiceEnrollPage';
+import VoiceVerifyPage from './pages/VoiceVerifyPage';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('register');
@@ -19,13 +21,24 @@ export default function App() {
     setActiveTab('verify');
   };
 
+  const handleVoiceEnrollSuccess = (userId) => {
+    setSelectedUser(userId);
+    setActiveTab('voice-verify');
+  };
+
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
       <Navbar activeTab={activeTab} setActiveTab={setActiveTab} />
 
       <main style={{ flex: 1, padding: '2rem 1.5rem', maxWidth: '1350px', width: '100%', margin: '0 auto' }}>
         {activeTab === 'register' && (
-          <RegisterPage onUserSelectForEnroll={handleUserSelectForEnroll} />
+          <RegisterPage
+            onUserSelectForEnroll={handleUserSelectForEnroll}
+            onUserSelectForVoiceEnroll={(userId) => {
+              setSelectedUser(userId);
+              setActiveTab('voice-enroll');
+            }}
+          />
         )}
         {activeTab === 'enroll' && (
           <FaceEnrollPage
@@ -35,6 +48,15 @@ export default function App() {
         )}
         {activeTab === 'verify' && (
           <FaceVerifyPage preselectedUser={selectedUser} />
+        )}
+        {activeTab === 'voice-enroll' && (
+          <VoiceEnrollPage
+            selectedUser={selectedUser}
+            onEnrollSuccess={handleVoiceEnrollSuccess}
+          />
+        )}
+        {activeTab === 'voice-verify' && (
+          <VoiceVerifyPage preselectedUser={selectedUser} />
         )}
         {activeTab === 'dashboard' && (
           <DashboardPage />
