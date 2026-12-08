@@ -3,9 +3,9 @@ import Navbar from './components/Navbar';
 import RegisterPage from './pages/RegisterPage';
 import FaceEnrollPage from './pages/FaceEnrollPage';
 import FaceVerifyPage from './pages/FaceVerifyPage';
-import DashboardPage from './pages/DashboardPage';
 import VoiceEnrollPage from './pages/VoiceEnrollPage';
 import VoiceVerifyPage from './pages/VoiceVerifyPage';
+import DashboardPage from './pages/DashboardPage';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('register');

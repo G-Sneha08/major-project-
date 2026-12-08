@@ -6,14 +6,14 @@ class Settings(BaseSettings):
     PROJECT_NAME: str = "Risk-Adaptive Face-Voice Biometric Auth"
     VERSION: str = "1.0.0"
     API_V1_STR: str = "/api/v1"
-    
+
     # Database
     MYSQL_HOST: str = os.getenv("MYSQL_HOST", "localhost")
     MYSQL_PORT: int = int(os.getenv("MYSQL_PORT", 3306))
     MYSQL_USER: str = os.getenv("MYSQL_USER", "root")
     MYSQL_PASSWORD: str = os.getenv("MYSQL_PASSWORD", "1234")
     MYSQL_DATABASE: str = os.getenv("MYSQL_DATABASE", "biometric_auth")
-    
+
     # AES-256-GCM Encryption Key (32 bytes / 64 hex chars or generated)
     # Default key for development, can be overridden via environment variable
     AES_SECRET_KEY_HEX: str = os.getenv(
@@ -23,9 +23,9 @@ class Settings(BaseSettings):
     
     # Biometric Thresholds
     FACE_SIMILARITY_THRESHOLD: float = float(os.getenv("FACE_SIMILARITY_THRESHOLD", "0.45"))
-
     # Voice biometric settings
     VOICE_SIMILARITY_THRESHOLD: float = float(os.getenv("VOICE_SIMILARITY_THRESHOLD", "0.55"))
+    # Voice Processing Configurations
     VOICE_MIN_DURATION_SEC: float = float(os.getenv("VOICE_MIN_DURATION_SEC", "1.0"))
     VOICE_MAX_DURATION_SEC: float = float(os.getenv("VOICE_MAX_DURATION_SEC", "30.0"))
     VOICE_SAMPLE_RATE: int = int(os.getenv("VOICE_SAMPLE_RATE", "16000"))
@@ -35,7 +35,6 @@ class Settings(BaseSettings):
         "VOICE_MODEL_DIR",
         str(Path(__file__).resolve().parent.parent / "pretrained_models" / "speechbrain")
     )
-
     # Dataset path for gallery / probe validation
     DATASET_PATH: str = os.getenv("DATASET_PATH", r"C:\Users\sahit\Downloads\MSU_AVIS\MSU_AVIS")
     # Upload folder

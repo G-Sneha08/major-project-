@@ -57,7 +57,6 @@ def evaluate_face_verification(
         "message": message
     }
 
-
 def evaluate_voice_verification(
     query_emb: np.ndarray,
     template_emb: np.ndarray,
@@ -66,6 +65,8 @@ def evaluate_voice_verification(
 ) -> Dict[str, Any]:
     """
     Evaluate voice verification evidence according to ECAPA-TDNN cosine similarity.
+    Per Module 2 scope: outputs structured biometric identity evidence without
+    asserting multimodal risk or anti-spoofing decisions (handled in Modules 3 & 6).
     """
     if threshold is None:
         threshold = settings.VOICE_SIMILARITY_THRESHOLD
