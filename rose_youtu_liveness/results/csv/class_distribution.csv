@@ -1,0 +1,9 @@
+label,attack_category,video_count,class_name
+0,genuine,797,genuine
+1,cropped_paper_mask,359,spoof
+1,lenovo_display_replay,361,spoof
+1,mac_display_replay,360,spoof
+1,quivering_printed_paper,360,spoof
+1,still_printed_paper,360,spoof
+1,uncropped_paper_mask,180,spoof
+1,upper_cut_paper_mask,360,spoof

@@ -1,0 +1,23 @@
+{
+  "dataset_name": "ROSE-Youtu auxiliary client RGB split",
+  "status": "not_evaluated",
+  "split_details": {
+    "adaptation": {
+      "annotation_records": 250,
+      "annotation_label_counts": {
+        "0": 250
+      },
+      "available_rgb_images": 250
+    },
+    "test": {
+      "annotation_records": 67500,
+      "annotation_label_counts": {
+        "0": 12500,
+        "1": 55000
+      },
+      "available_rgb_images": 1825
+    }
+  },
+  "reason_not_evaluated": "The adaptation list does not contain both bona fide and attack labels. The local RGB test images do not cover every annotated test record.",
+  "note": "This is an auxiliary processed split, not an additional modality. It is not mixed with original-video samples."
+}

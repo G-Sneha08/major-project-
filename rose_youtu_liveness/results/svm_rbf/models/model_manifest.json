@@ -1,0 +1,707 @@
+{
+  "lbp:test_fold_1": {
+    "model_file": "folds/svm_rbf_face_lbp_test_fold_1.pkl",
+    "dataset_name": "ROSE-Youtu face PAD",
+    "classifier": "sklearn.svm.SVC(kernel='rbf')",
+    "feature_set": "lbp",
+    "feature_dimensions": 10,
+    "feature_configuration": {
+      "method": "uniform LBP",
+      "points": 8,
+      "radius": 1,
+      "image_size": 128
+    },
+    "best_parameters": {
+      "C": 1.0,
+      "gamma": "scale"
+    },
+    "decision_threshold": 0.6549928983638187,
+    "score_class": 1,
+    "score_interpretation": "probability of spoof/attack",
+    "train_subjects": [
+      "3",
+      "4",
+      "5",
+      "9",
+      "11",
+      "12",
+      "13",
+      "14",
+      "18",
+      "21",
+      "22"
+    ],
+    "validation_subjects": [
+      "2",
+      "6",
+      "20"
+    ],
+    "held_out_test_subjects": [
+      "7",
+      "10",
+      "15",
+      "23"
+    ]
+  },
+  "hog:test_fold_1": {
+    "model_file": "folds/svm_rbf_face_hog_test_fold_1.pkl",
+    "dataset_name": "ROSE-Youtu face PAD",
+    "classifier": "sklearn.svm.SVC(kernel='rbf')",
+    "feature_set": "hog",
+    "feature_dimensions": 1764,
+    "feature_configuration": {
+      "method": "HOG",
+      "orientations": 9,
+      "pixels_per_cell": [
+        16,
+        16
+      ],
+      "cells_per_block": [
+        2,
+        2
+      ],
+      "block_norm": "L2-Hys",
+      "image_size": 128
+    },
+    "best_parameters": {
+      "C": 1.0,
+      "gamma": "scale"
+    },
+    "decision_threshold": 0.8495961026345231,
+    "score_class": 1,
+    "score_interpretation": "probability of spoof/attack",
+    "train_subjects": [
+      "3",
+      "4",
+      "5",
+      "9",
+      "11",
+      "12",
+      "13",
+      "14",
+      "18",
+      "21",
+      "22"
+    ],
+    "validation_subjects": [
+      "2",
+      "6",
+      "20"
+    ],
+    "held_out_test_subjects": [
+      "7",
+      "10",
+      "15",
+      "23"
+    ]
+  },
+  "combined:test_fold_1": {
+    "model_file": "folds/svm_rbf_face_combined_test_fold_1.pkl",
+    "dataset_name": "ROSE-Youtu face PAD",
+    "classifier": "sklearn.svm.SVC(kernel='rbf')",
+    "feature_set": "combined",
+    "feature_dimensions": 1774,
+    "feature_configuration": {
+      "features": [
+        "uniform LBP",
+        "HOG"
+      ],
+      "combination": "concatenation"
+    },
+    "best_parameters": {
+      "C": 1.0,
+      "gamma": "scale"
+    },
+    "decision_threshold": 0.8644252473243106,
+    "score_class": 1,
+    "score_interpretation": "probability of spoof/attack",
+    "train_subjects": [
+      "3",
+      "4",
+      "5",
+      "9",
+      "11",
+      "12",
+      "13",
+      "14",
+      "18",
+      "21",
+      "22"
+    ],
+    "validation_subjects": [
+      "2",
+      "6",
+      "20"
+    ],
+    "held_out_test_subjects": [
+      "7",
+      "10",
+      "15",
+      "23"
+    ]
+  },
+  "lbp:test_fold_2": {
+    "model_file": "folds/svm_rbf_face_lbp_test_fold_2.pkl",
+    "dataset_name": "ROSE-Youtu face PAD",
+    "classifier": "sklearn.svm.SVC(kernel='rbf')",
+    "feature_set": "lbp",
+    "feature_dimensions": 10,
+    "feature_configuration": {
+      "method": "uniform LBP",
+      "points": 8,
+      "radius": 1,
+      "image_size": 128
+    },
+    "best_parameters": {
+      "C": 10.0,
+      "gamma": "scale"
+    },
+    "decision_threshold": 0.7736342103059655,
+    "score_class": 1,
+    "score_interpretation": "probability of spoof/attack",
+    "train_subjects": [
+      "2",
+      "4",
+      "6",
+      "9",
+      "13",
+      "14",
+      "20",
+      "21",
+      "22",
+      "23"
+    ],
+    "validation_subjects": [
+      "5",
+      "7",
+      "10",
+      "15"
+    ],
+    "held_out_test_subjects": [
+      "3",
+      "11",
+      "12",
+      "18"
+    ]
+  },
+  "hog:test_fold_2": {
+    "model_file": "folds/svm_rbf_face_hog_test_fold_2.pkl",
+    "dataset_name": "ROSE-Youtu face PAD",
+    "classifier": "sklearn.svm.SVC(kernel='rbf')",
+    "feature_set": "hog",
+    "feature_dimensions": 1764,
+    "feature_configuration": {
+      "method": "HOG",
+      "orientations": 9,
+      "pixels_per_cell": [
+        16,
+        16
+      ],
+      "cells_per_block": [
+        2,
+        2
+      ],
+      "block_norm": "L2-Hys",
+      "image_size": 128
+    },
+    "best_parameters": {
+      "C": 1.0,
+      "gamma": "scale"
+    },
+    "decision_threshold": 0.9142983524530449,
+    "score_class": 1,
+    "score_interpretation": "probability of spoof/attack",
+    "train_subjects": [
+      "2",
+      "4",
+      "6",
+      "9",
+      "13",
+      "14",
+      "20",
+      "21",
+      "22",
+      "23"
+    ],
+    "validation_subjects": [
+      "5",
+      "7",
+      "10",
+      "15"
+    ],
+    "held_out_test_subjects": [
+      "3",
+      "11",
+      "12",
+      "18"
+    ]
+  },
+  "combined:test_fold_2": {
+    "model_file": "folds/svm_rbf_face_combined_test_fold_2.pkl",
+    "dataset_name": "ROSE-Youtu face PAD",
+    "classifier": "sklearn.svm.SVC(kernel='rbf')",
+    "feature_set": "combined",
+    "feature_dimensions": 1774,
+    "feature_configuration": {
+      "features": [
+        "uniform LBP",
+        "HOG"
+      ],
+      "combination": "concatenation"
+    },
+    "best_parameters": {
+      "C": 1.0,
+      "gamma": "scale"
+    },
+    "decision_threshold": 0.9485709639015661,
+    "score_class": 1,
+    "score_interpretation": "probability of spoof/attack",
+    "train_subjects": [
+      "2",
+      "4",
+      "6",
+      "9",
+      "13",
+      "14",
+      "20",
+      "21",
+      "22",
+      "23"
+    ],
+    "validation_subjects": [
+      "5",
+      "7",
+      "10",
+      "15"
+    ],
+    "held_out_test_subjects": [
+      "3",
+      "11",
+      "12",
+      "18"
+    ]
+  },
+  "lbp:test_fold_3": {
+    "model_file": "folds/svm_rbf_face_lbp_test_fold_3.pkl",
+    "dataset_name": "ROSE-Youtu face PAD",
+    "classifier": "sklearn.svm.SVC(kernel='rbf')",
+    "feature_set": "lbp",
+    "feature_dimensions": 10,
+    "feature_configuration": {
+      "method": "uniform LBP",
+      "points": 8,
+      "radius": 1,
+      "image_size": 128
+    },
+    "best_parameters": {
+      "C": 1.0,
+      "gamma": "scale"
+    },
+    "decision_threshold": 0.7366144839028044,
+    "score_class": 1,
+    "score_interpretation": "probability of spoof/attack",
+    "train_subjects": [
+      "3",
+      "5",
+      "6",
+      "10",
+      "11",
+      "12",
+      "13",
+      "14",
+      "15",
+      "21",
+      "22"
+    ],
+    "validation_subjects": [
+      "7",
+      "9",
+      "18",
+      "23"
+    ],
+    "held_out_test_subjects": [
+      "2",
+      "4",
+      "20"
+    ]
+  },
+  "hog:test_fold_3": {
+    "model_file": "folds/svm_rbf_face_hog_test_fold_3.pkl",
+    "dataset_name": "ROSE-Youtu face PAD",
+    "classifier": "sklearn.svm.SVC(kernel='rbf')",
+    "feature_set": "hog",
+    "feature_dimensions": 1764,
+    "feature_configuration": {
+      "method": "HOG",
+      "orientations": 9,
+      "pixels_per_cell": [
+        16,
+        16
+      ],
+      "cells_per_block": [
+        2,
+        2
+      ],
+      "block_norm": "L2-Hys",
+      "image_size": 128
+    },
+    "best_parameters": {
+      "C": 1.0,
+      "gamma": "scale"
+    },
+    "decision_threshold": 0.839887925429301,
+    "score_class": 1,
+    "score_interpretation": "probability of spoof/attack",
+    "train_subjects": [
+      "3",
+      "5",
+      "6",
+      "10",
+      "11",
+      "12",
+      "13",
+      "14",
+      "15",
+      "21",
+      "22"
+    ],
+    "validation_subjects": [
+      "7",
+      "9",
+      "18",
+      "23"
+    ],
+    "held_out_test_subjects": [
+      "2",
+      "4",
+      "20"
+    ]
+  },
+  "combined:test_fold_3": {
+    "model_file": "folds/svm_rbf_face_combined_test_fold_3.pkl",
+    "dataset_name": "ROSE-Youtu face PAD",
+    "classifier": "sklearn.svm.SVC(kernel='rbf')",
+    "feature_set": "combined",
+    "feature_dimensions": 1774,
+    "feature_configuration": {
+      "features": [
+        "uniform LBP",
+        "HOG"
+      ],
+      "combination": "concatenation"
+    },
+    "best_parameters": {
+      "C": 1.0,
+      "gamma": "scale"
+    },
+    "decision_threshold": 0.8867091828544407,
+    "score_class": 1,
+    "score_interpretation": "probability of spoof/attack",
+    "train_subjects": [
+      "3",
+      "5",
+      "6",
+      "10",
+      "11",
+      "12",
+      "13",
+      "14",
+      "15",
+      "21",
+      "22"
+    ],
+    "validation_subjects": [
+      "7",
+      "9",
+      "18",
+      "23"
+    ],
+    "held_out_test_subjects": [
+      "2",
+      "4",
+      "20"
+    ]
+  },
+  "lbp:test_fold_4": {
+    "model_file": "folds/svm_rbf_face_lbp_test_fold_4.pkl",
+    "dataset_name": "ROSE-Youtu face PAD",
+    "classifier": "sklearn.svm.SVC(kernel='rbf')",
+    "feature_set": "lbp",
+    "feature_dimensions": 10,
+    "feature_configuration": {
+      "method": "uniform LBP",
+      "points": 8,
+      "radius": 1,
+      "image_size": 128
+    },
+    "best_parameters": {
+      "C": 1.0,
+      "gamma": "scale"
+    },
+    "decision_threshold": 0.6988848535938225,
+    "score_class": 1,
+    "score_interpretation": "probability of spoof/attack",
+    "train_subjects": [
+      "2",
+      "3",
+      "10",
+      "11",
+      "12",
+      "15",
+      "18",
+      "20",
+      "21",
+      "23"
+    ],
+    "validation_subjects": [
+      "4",
+      "5",
+      "7",
+      "14"
+    ],
+    "held_out_test_subjects": [
+      "6",
+      "9",
+      "13",
+      "22"
+    ]
+  },
+  "hog:test_fold_4": {
+    "model_file": "folds/svm_rbf_face_hog_test_fold_4.pkl",
+    "dataset_name": "ROSE-Youtu face PAD",
+    "classifier": "sklearn.svm.SVC(kernel='rbf')",
+    "feature_set": "hog",
+    "feature_dimensions": 1764,
+    "feature_configuration": {
+      "method": "HOG",
+      "orientations": 9,
+      "pixels_per_cell": [
+        16,
+        16
+      ],
+      "cells_per_block": [
+        2,
+        2
+      ],
+      "block_norm": "L2-Hys",
+      "image_size": 128
+    },
+    "best_parameters": {
+      "C": 1.0,
+      "gamma": "scale"
+    },
+    "decision_threshold": 0.785572161029354,
+    "score_class": 1,
+    "score_interpretation": "probability of spoof/attack",
+    "train_subjects": [
+      "2",
+      "3",
+      "10",
+      "11",
+      "12",
+      "15",
+      "18",
+      "20",
+      "21",
+      "23"
+    ],
+    "validation_subjects": [
+      "4",
+      "5",
+      "7",
+      "14"
+    ],
+    "held_out_test_subjects": [
+      "6",
+      "9",
+      "13",
+      "22"
+    ]
+  },
+  "combined:test_fold_4": {
+    "model_file": "folds/svm_rbf_face_combined_test_fold_4.pkl",
+    "dataset_name": "ROSE-Youtu face PAD",
+    "classifier": "sklearn.svm.SVC(kernel='rbf')",
+    "feature_set": "combined",
+    "feature_dimensions": 1774,
+    "feature_configuration": {
+      "features": [
+        "uniform LBP",
+        "HOG"
+      ],
+      "combination": "concatenation"
+    },
+    "best_parameters": {
+      "C": 1.0,
+      "gamma": "scale"
+    },
+    "decision_threshold": 0.8365110069154429,
+    "score_class": 1,
+    "score_interpretation": "probability of spoof/attack",
+    "train_subjects": [
+      "2",
+      "3",
+      "10",
+      "11",
+      "12",
+      "15",
+      "18",
+      "20",
+      "21",
+      "23"
+    ],
+    "validation_subjects": [
+      "4",
+      "5",
+      "7",
+      "14"
+    ],
+    "held_out_test_subjects": [
+      "6",
+      "9",
+      "13",
+      "22"
+    ]
+  },
+  "lbp:test_fold_5": {
+    "model_file": "folds/svm_rbf_face_lbp_test_fold_5.pkl",
+    "dataset_name": "ROSE-Youtu face PAD",
+    "classifier": "sklearn.svm.SVC(kernel='rbf')",
+    "feature_set": "lbp",
+    "feature_dimensions": 10,
+    "feature_configuration": {
+      "method": "uniform LBP",
+      "points": 8,
+      "radius": 1,
+      "image_size": 128
+    },
+    "best_parameters": {
+      "C": 100.0,
+      "gamma": "0.01"
+    },
+    "decision_threshold": 0.8129737635670364,
+    "score_class": 1,
+    "score_interpretation": "probability of spoof/attack",
+    "train_subjects": [
+      "2",
+      "4",
+      "6",
+      "7",
+      "9",
+      "10",
+      "11",
+      "15",
+      "20",
+      "22",
+      "23"
+    ],
+    "validation_subjects": [
+      "3",
+      "12",
+      "13",
+      "18"
+    ],
+    "held_out_test_subjects": [
+      "5",
+      "14",
+      "21"
+    ]
+  },
+  "hog:test_fold_5": {
+    "model_file": "folds/svm_rbf_face_hog_test_fold_5.pkl",
+    "dataset_name": "ROSE-Youtu face PAD",
+    "classifier": "sklearn.svm.SVC(kernel='rbf')",
+    "feature_set": "hog",
+    "feature_dimensions": 1764,
+    "feature_configuration": {
+      "method": "HOG",
+      "orientations": 9,
+      "pixels_per_cell": [
+        16,
+        16
+      ],
+      "cells_per_block": [
+        2,
+        2
+      ],
+      "block_norm": "L2-Hys",
+      "image_size": 128
+    },
+    "best_parameters": {
+      "C": 1.0,
+      "gamma": "scale"
+    },
+    "decision_threshold": 0.9231096576759218,
+    "score_class": 1,
+    "score_interpretation": "probability of spoof/attack",
+    "train_subjects": [
+      "2",
+      "4",
+      "6",
+      "7",
+      "9",
+      "10",
+      "11",
+      "15",
+      "20",
+      "22",
+      "23"
+    ],
+    "validation_subjects": [
+      "3",
+      "12",
+      "13",
+      "18"
+    ],
+    "held_out_test_subjects": [
+      "5",
+      "14",
+      "21"
+    ]
+  },
+  "combined:test_fold_5": {
+    "model_file": "folds/svm_rbf_face_combined_test_fold_5.pkl",
+    "dataset_name": "ROSE-Youtu face PAD",
+    "classifier": "sklearn.svm.SVC(kernel='rbf')",
+    "feature_set": "combined",
+    "feature_dimensions": 1774,
+    "feature_configuration": {
+      "features": [
+        "uniform LBP",
+        "HOG"
+      ],
+      "combination": "concatenation"
+    },
+    "best_parameters": {
+      "C": 1.0,
+      "gamma": "scale"
+    },
+    "decision_threshold": 0.9436964575538219,
+    "score_class": 1,
+    "score_interpretation": "probability of spoof/attack",
+    "train_subjects": [
+      "2",
+      "4",
+      "6",
+      "7",
+      "9",
+      "10",
+      "11",
+      "15",
+      "20",
+      "22",
+      "23"
+    ],
+    "validation_subjects": [
+      "3",
+      "12",
+      "13",
+      "18"
+    ],
+    "held_out_test_subjects": [
+      "5",
+      "14",
+      "21"
+    ]
+  }
+}
