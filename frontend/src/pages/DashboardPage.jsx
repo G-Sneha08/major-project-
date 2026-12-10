@@ -1,36 +1,48 @@
-import React, { useState, useEffect } from 'react';
-import { LayoutDashboard, ShieldCheck, CheckCircle2, XCircle, AlertTriangle, Database, Cpu, Lock, RefreshCw, Users, Activity } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { LayoutDashboard, ShieldCheck, CheckCircle2, XCircle, AlertTriangle, Database, Cpu, Lock, RefreshCw, Users, Activity, LogIn } from 'lucide-react';
+import { apiFetch } from '../utils/api';
 
-export default function DashboardPage() {
+export default function DashboardPage({ currentUser, onRequireLogin }) {
   const [logs, setLogs] = useState([]);
   const [users, setUsers] = useState([]);
   const [status, setStatus] = useState(null);
   const [loading, setLoading] = useState(false);
 
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     setLoading(true);
     try {
+      const statusPromise = fetch('/api/v1/system/status');
+      if (!currentUser) {
+        setLogs([]);
+        setUsers([]);
+        const statusRes = await statusPromise;
+        if (statusRes.ok) setStatus(await statusRes.json());
+        return;
+      }
+
       const [logsRes, usersRes, statusRes] = await Promise.all([
-        fetch('/api/v1/auth/logs'),
-        fetch('/api/v1/users'),
-        fetch('/api/v1/system/status')
+        apiFetch('/api/v1/auth/logs', {}, currentUser),
+        apiFetch('/api/v1/users', {}, currentUser),
+        statusPromise
       ]);
 
       if (logsRes.ok) setLogs(await logsRes.json());
+      else if (logsRes.status === 401) setLogs([]);
       if (usersRes.ok) setUsers(await usersRes.json());
+      else if (usersRes.status === 401) setUsers([]);
       if (statusRes.ok) setStatus(await statusRes.json());
     } catch (err) {
       console.error("Dashboard data load error", err);
     } finally {
       setLoading(false);
     }
-  };
+  }, [currentUser]);
 
   useEffect(() => {
     fetchData();
     const interval = setInterval(fetchData, 10000);
     return () => clearInterval(interval);
-  }, []);
+  }, [fetchData]);
 
   const enrolledCount = users.filter(u => u.is_face_enrolled).length;
   const voiceEnrolledCount = users.filter(u => u.is_voice_enrolled).length;
@@ -159,7 +171,18 @@ export default function DashboardPage() {
           <ShieldCheck size={18} color="var(--cyan)" /> Verification Audit Log ({logs.length})
         </h3>
 
-        {logs.length === 0 ? (
+        {!currentUser ? (
+          <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
+            <p style={{ marginBottom: '1rem' }}>
+              Sign in to view your biometric enrollment metrics and verification audit logs.
+            </p>
+            {onRequireLogin && (
+              <button type="button" className="btn btn-primary" onClick={onRequireLogin}>
+                <LogIn size={16} /> Sign In
+              </button>
+            )}
+          </div>
+        ) : logs.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
             No verification attempts recorded yet.
           </div>

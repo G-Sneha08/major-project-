@@ -20,6 +20,7 @@ frontend/dist/
 
 # SQLite fallback & uploads
 backend/fallback.db
+backend/dev_browser_test.db
 backend/uploads/*
 !backend/uploads/.gitkeep
 
@@ -40,3 +41,9 @@ Thumbs.db
 .DS_Store
 # Downloaded pretrained voice models
 backend/pretrained_models/
+# Local database backups
+backend/*.db.backup_*
+
+# Ignore unused ROSE evaluation checkpoints
+rose_youtu_liveness/results/svm_rbf/models/folds/*.pkl
+!rose_youtu_liveness/results/svm_rbf/models/folds/svm_rbf_face_combined_test_fold_4.pkl

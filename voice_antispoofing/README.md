@@ -205,12 +205,39 @@ streamlit run voice_antispoofing/app.py
 
 The dashboard displays dataset information, model configuration, validation and development metrics, threshold analysis and individual development predictions.
 
+### Backend inference
+
+The FastAPI integration calls `infer.py` through a bounded subprocess; it does not
+import the model's Librosa or scikit-learn dependencies into the backend process.
+The runner expects the tuned model at
+`voice_antispoofing/models/voice_antispoof_svm_tuned_model.joblib` and invokes
+the interpreter selected by `VOICE_PAD_PYTHON` when set. That interpreter must
+provide NumPy, Librosa, Joblib, and scikit-learn. When the backend runs in a
+virtual environment and `VOICE_PAD_PYTHON` is unset, the runner uses the base
+Python interpreter.
+
+The inference adapter accepts finite, mono float samples at 16 kHz, from 1 to 30
+seconds. It extracts 13 MFCCs, averages them across time, and applies the saved
+StandardScaler/RBF-SVM pipeline. Scores are oriented so that larger values
+indicate spoof; scores greater than or equal to `0.077554` are rejected. The
+threshold is the existing development-set operating threshold, not a guarantee
+of real-world attack detection accuracy.
+
+Check model availability with:
+
+```bash
+python voice_antispoofing/infer.py --health
+```
+
+The backend runner enforces the input format, output schema, timeout, and
+concurrency limit. The Streamlit dashboard remains a separate demonstration.
+
 ## 11. Limitations and Scope
 
 - The current module classifies audio recordings as genuine or spoofed.
 - It does not independently perform speaker identity verification.
 - It does not perform face recognition or face liveness detection.
-- It does not implement multimodal face-voice fusion or the final combined authentication decision.
+- It does not implement the final combined face-voice authentication decision.
 - The Streamlit dashboard is a separate demonstration interface for the voice module.
 
 The voice anti-spoofing classifier is intended to serve as a supporting component in the larger face-voice biometric authentication research project.

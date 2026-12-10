@@ -8,13 +8,11 @@ def get_cipher_key() -> bytes:
     key_hex = settings.AES_SECRET_KEY_HEX
     try:
         key_bytes = bytes.fromhex(key_hex)
-        if len(key_bytes) != 32:
-            raise ValueError("AES key must be 32 bytes (256 bits)")
-        return key_bytes
-    except Exception:
-        # Fallback to deterministic 32-byte key derived from secret
-        import hashlib
-        return hashlib.sha256(key_hex.encode()).digest()
+    except ValueError as error:
+        raise ValueError("AES_SECRET_KEY_HEX must be a valid 256-bit hexadecimal key.") from error
+    if len(key_bytes) != 32:
+        raise ValueError("AES_SECRET_KEY_HEX must be a valid 256-bit hexadecimal key.")
+    return key_bytes
 
 def encrypt_embedding(embedding: np.ndarray, associated_data: bytes = b"biometric_template") -> tuple[bytes, str, str]:
     """

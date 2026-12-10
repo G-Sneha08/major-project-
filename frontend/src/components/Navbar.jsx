@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ShieldCheck, UserPlus, ScanFace, CheckCircle2, LayoutDashboard, Mic } from 'lucide-react';
 
-export default function Navbar({ activeTab, setActiveTab }) {
+export default function Navbar({ activeTab, setActiveTab, currentUser, onLogin, onLogout }) {
   const [systemStatus, setSystemStatus] = useState(null);
 
   useEffect(() => {
@@ -107,6 +107,18 @@ export default function Navbar({ activeTab, setActiveTab }) {
 
         {/* System Health Pill */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+          {currentUser ? (
+            <>
+              <span style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>{currentUser.user_id}</span>
+              <button type="button" className="btn btn-secondary" onClick={onLogout} style={{ padding: '0.35rem 0.65rem' }}>
+                Logout
+              </button>
+            </>
+          ) : (
+            <button type="button" className="btn btn-primary" onClick={onLogin} style={{ padding: '0.35rem 0.65rem' }}>
+              Login
+            </button>
+          )}
           <div style={{
             display: 'flex',
             alignItems: 'center',

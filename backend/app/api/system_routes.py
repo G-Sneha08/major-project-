@@ -4,7 +4,10 @@ import cv2
 from fastapi import APIRouter, HTTPException, Response
 from app.config import settings
 from app.core.face_engine import face_engine
+from app.core.minifasnet_adapter import check_minifasnet_ready
+from app.core.rose_liveness_runner import check_liveness_model_ready
 from app.core.voice_engine import voice_engine
+from app.core.voice_antispoof_runner import check_voice_antispoof_ready
 from app.database import engine
 
 router = APIRouter(prefix="/system", tags=["System & Dataset"])
@@ -23,9 +26,13 @@ def get_system_status() -> Dict[str, Any]:
 
     face_model_ok = face_engine.app is not None
     voice_model_ok = voice_engine.is_ready()
+    face_liveness_ok = check_liveness_model_ready()
+    minifasnet_ok = check_minifasnet_ready()
+    voice_antispoof_ok = check_voice_antispoof_ready()
+    all_models_ready = face_model_ok and voice_model_ok and face_liveness_ok and minifasnet_ok and voice_antispoof_ok
 
     return {
-        "status": "ONLINE" if (db_ok and face_model_ok) else "DEGRADED",
+        "status": "ONLINE" if (db_ok and all_models_ready) else "DEGRADED",
         "project": settings.PROJECT_NAME,
         "version": settings.VERSION,
         "database": db_type,
@@ -35,7 +42,13 @@ def get_system_status() -> Dict[str, Any]:
         "voice_model": "SpeechBrain ECAPA-TDNN (spkrec-ecapa-voxceleb)",
         "whisper_model": f"OpenAI Whisper ({settings.WHISPER_MODEL_SIZE})",
         "voice_model_ready": voice_model_ok,
-        "models_ready": face_model_ok,
+        "face_liveness_model": "ROSE-Youtu SVM + MiniFASNetV2 (2.7_80x80)",
+        "face_liveness_model_ready": face_liveness_ok and minifasnet_ok,
+        "rose_liveness_ready": face_liveness_ok,
+        "minifasnet_liveness_ready": minifasnet_ok,
+        "voice_antispoof_model": "Voice anti-spoof tuned SVM",
+        "voice_antispoof_model_ready": voice_antispoof_ok,
+        "models_ready": all_models_ready,
         "face_similarity_threshold": settings.FACE_SIMILARITY_THRESHOLD,
         "voice_similarity_threshold": settings.VOICE_SIMILARITY_THRESHOLD,
         "challenge_threshold": settings.CHALLENGE_MATCH_THRESHOLD,
@@ -85,14 +98,20 @@ def get_sample_frame(category: str, subpath: str):
     """
     dataset_path = Path(settings.DATASET_PATH)
     if category == "gallery":
-        video_path = dataset_path / "Gallery" / "face" / subpath
+        sample_root = dataset_path / "Gallery" / "face"
     elif category == "probe":
-        video_path = dataset_path / "Probe_clips" / subpath
+        sample_root = dataset_path / "Probe_clips"
     else:
         raise HTTPException(status_code=400, detail="Invalid category. Use 'gallery' or 'probe'.")
 
-    if not video_path.exists():
-        raise HTTPException(status_code=404, detail=f"Sample video not found: {video_path}")
+    try:
+        resolved_root = sample_root.resolve(strict=True)
+        video_path = (resolved_root / subpath).resolve(strict=True)
+        video_path.relative_to(resolved_root)
+    except (OSError, ValueError):
+        raise HTTPException(status_code=404, detail="Sample video not found.")
+    if not video_path.is_file():
+        raise HTTPException(status_code=404, detail="Sample video not found.")
 
     frame = face_engine.extract_frame_from_video(str(video_path))
     if frame is None:

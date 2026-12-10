@@ -1,4 +1,5 @@
 import io
+import math
 import re
 import uuid
 import base64
@@ -156,17 +157,27 @@ class VoiceEngine:
 
     @staticmethod
     def _resample_audio(data: np.ndarray, orig_sr: int, target_sr: int) -> np.ndarray:
-        """Resample 1D audio array to target sample rate using PyAV or numpy interpolation."""
-        if orig_sr == target_sr:
-            return data
-        # Use simple high-quality polyphase or linear interpolation
-        duration = len(data) / orig_sr
-        target_len = int(duration * target_sr)
-        if target_len <= 0:
-            return np.zeros(0, dtype=np.float32)
-        indices = np.linspace(0, len(data) - 1, target_len)
-        resampled = np.interp(indices, np.arange(len(data)), data)
-        return resampled.astype(np.float32)
+        """Resample 1D audio array using anti-aliased polyphase filtering when available."""
+        if orig_sr == target_sr or len(data) == 0:
+            return np.asarray(data, dtype=np.float32)
+        if orig_sr <= 0 or target_sr <= 0:
+            raise ValueError("Sample rates must be positive integers.")
+        try:
+            from scipy.signal import resample_poly
+
+            gcd = math.gcd(int(orig_sr), int(target_sr))
+            up = int(target_sr) // gcd
+            down = int(orig_sr) // gcd
+            resampled = resample_poly(np.asarray(data, dtype=np.float64), up, down)
+            return np.asarray(resampled, dtype=np.float32)
+        except Exception:
+            duration = len(data) / orig_sr
+            target_len = int(duration * target_sr)
+            if target_len <= 0:
+                return np.zeros(0, dtype=np.float32)
+            indices = np.linspace(0, len(data) - 1, target_len)
+            resampled = np.interp(indices, np.arange(len(data)), data)
+            return resampled.astype(np.float32)
 
     @staticmethod
     def _normalize_embedding(embedding: np.ndarray) -> np.ndarray:
@@ -274,13 +285,8 @@ class VoiceEngine:
 
         return round(quality, 4), quality_details
 
-    def extract_voice_embedding(self, audio: np.ndarray, sr: int = 16000) -> Tuple[np.ndarray, float, Dict[str, Any]]:
-        """
-        Validate duration and audio quality, extract a 192-d voice embedding.
-
-        Extracts only a genuine SpeechBrain ECAPA-TDNN embedding. It never substitutes a synthetic fallback
-        vector, because that would make biometric identity scores meaningless.
-        """
+    def validate_audio_quality(self, audio: np.ndarray, sr: int = 16000) -> Tuple[float, Dict[str, Any]]:
+        """Validate duration and acoustic quality metrics prior to voice PAD and ECAPA-TDNN."""
         if sr <= 0:
             raise ValueError("Audio sample rate must be greater than zero.")
         duration = len(audio) / float(sr)
@@ -298,6 +304,16 @@ class VoiceEngine:
         quality_score, quality_details = self.compute_audio_quality(audio, sr)
         if quality_details["quality_status"] != "ACCEPTABLE":
             raise AudioQualityError(quality_details["quality_message"], quality_details)
+        return quality_score, quality_details
+
+    def extract_voice_embedding(self, audio: np.ndarray, sr: int = 16000) -> Tuple[np.ndarray, float, Dict[str, Any]]:
+        """
+        Validate duration and audio quality, extract a 192-d voice embedding.
+
+        Extracts only a genuine SpeechBrain ECAPA-TDNN embedding. It never substitutes a synthetic fallback
+        vector, because that would make biometric identity scores meaningless.
+        """
+        quality_score, quality_details = self.validate_audio_quality(audio, sr)
 
         if self.classifier is None:
             raise RuntimeError("SpeechBrain ECAPA-TDNN model is unavailable; no voice template was generated.")

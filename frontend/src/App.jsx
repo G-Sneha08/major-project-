@@ -6,10 +6,29 @@ import FaceVerifyPage from './pages/FaceVerifyPage';
 import VoiceEnrollPage from './pages/VoiceEnrollPage';
 import VoiceVerifyPage from './pages/VoiceVerifyPage';
 import DashboardPage from './pages/DashboardPage';
+import LoginPage from './pages/LoginPage';
+import { apiFetch } from './utils/api';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('register');
   const [selectedUser, setSelectedUser] = useState('');
+  const [currentUser, setCurrentUser] = useState(null);
+  const [authChecked, setAuthChecked] = useState(false);
+
+  React.useEffect(() => {
+    apiFetch('/api/v1/auth/me')
+      .then(async (response) => {
+        if (response.ok) setCurrentUser(await response.json());
+      })
+      .finally(() => setAuthChecked(true));
+  }, []);
+
+  const handleLogout = async () => {
+    await apiFetch('/api/v1/auth/logout', { method: 'POST' }, currentUser);
+    setCurrentUser(null);
+    setSelectedUser('');
+    setActiveTab('login');
+  };
 
   const handleUserSelectForEnroll = (userId) => {
     setSelectedUser(userId);
@@ -28,11 +47,27 @@ export default function App() {
 
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      <Navbar activeTab={activeTab} setActiveTab={setActiveTab} />
+      <Navbar
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        currentUser={currentUser}
+        onLogin={() => setActiveTab('login')}
+        onLogout={handleLogout}
+      />
 
       <main style={{ flex: 1, padding: '2rem 1.5rem', maxWidth: '1350px', width: '100%', margin: '0 auto' }}>
-        {activeTab === 'register' && (
+        {!authChecked ? (
+          <div>Checking account session...</div>
+        ) : activeTab === 'login' ? (
+          <LoginPage onLoginSuccess={(user) => {
+            setCurrentUser(user);
+            setSelectedUser(user.user_id || '');
+            setActiveTab('register');
+          }} />
+        ) : activeTab === 'register' && (
           <RegisterPage
+            currentUser={currentUser}
+            onRequireLogin={() => setActiveTab('login')}
             onUserSelectForEnroll={handleUserSelectForEnroll}
             onUserSelectForVoiceEnroll={(userId) => {
               setSelectedUser(userId);
@@ -43,23 +78,38 @@ export default function App() {
         {activeTab === 'enroll' && (
           <FaceEnrollPage
             selectedUser={selectedUser}
+            currentUser={currentUser}
+            onRequireLogin={() => setActiveTab('login')}
             onEnrollSuccess={handleEnrollSuccess}
           />
         )}
         {activeTab === 'verify' && (
-          <FaceVerifyPage preselectedUser={selectedUser} />
+          <FaceVerifyPage
+            preselectedUser={selectedUser}
+            currentUser={currentUser}
+            onRequireLogin={() => setActiveTab('login')}
+          />
         )}
         {activeTab === 'voice-enroll' && (
           <VoiceEnrollPage
             selectedUser={selectedUser}
+            currentUser={currentUser}
+            onRequireLogin={() => setActiveTab('login')}
             onEnrollSuccess={handleVoiceEnrollSuccess}
           />
         )}
         {activeTab === 'voice-verify' && (
-          <VoiceVerifyPage preselectedUser={selectedUser} />
+          <VoiceVerifyPage
+            preselectedUser={selectedUser}
+            currentUser={currentUser}
+            onRequireLogin={() => setActiveTab('login')}
+          />
         )}
         {activeTab === 'dashboard' && (
-          <DashboardPage />
+          <DashboardPage
+            currentUser={currentUser}
+            onRequireLogin={() => setActiveTab('login')}
+          />
         )}
       </main>
 
