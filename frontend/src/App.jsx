@@ -18,16 +18,23 @@ export default function App() {
   React.useEffect(() => {
     apiFetch('/api/v1/auth/me')
       .then(async (response) => {
-        if (response.ok) setCurrentUser(await response.json());
+        if (response.ok) {
+          const userData = await response.json();
+          setCurrentUser(userData);
+          setSelectedUser(userData.user_id || '');
+        }
       })
       .finally(() => setAuthChecked(true));
   }, []);
 
   const handleLogout = async () => {
-    await apiFetch('/api/v1/auth/logout', { method: 'POST' }, currentUser);
-    setCurrentUser(null);
-    setSelectedUser('');
-    setActiveTab('login');
+    try {
+      await apiFetch('/api/v1/auth/logout', { method: 'POST' }, currentUser);
+    } finally {
+      setCurrentUser(null);
+      setSelectedUser('');
+      setActiveTab('login');
+    }
   };
 
   const handleUserSelectForEnroll = (userId) => {

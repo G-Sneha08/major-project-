@@ -685,12 +685,16 @@ def register_user(user_in: UserCreate, db: Session = Depends(get_db)):
             detail=f"User with ID '{user_in.user_id}' already exists."
         )
     
-    if user_in.email:
-        email_exists = db.query(User).filter(User.email == user_in.email).first()
+    normalized_email = user_in.email.strip() if user_in.email else None
+    if normalized_email == "":
+        normalized_email = None
+
+    if normalized_email:
+        email_exists = db.query(User).filter(User.email == normalized_email).first()
         if email_exists:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Email '{user_in.email}' is already registered."
+                detail=f"Email '{normalized_email}' is already registered."
             )
 
     try:
@@ -701,7 +705,7 @@ def register_user(user_in: UserCreate, db: Session = Depends(get_db)):
     user = User(
         user_id=user_in.user_id,
         full_name=user_in.full_name,
-        email=user_in.email,
+        email=normalized_email,
         password_hash=password_hash,
     )
     db.add(user)

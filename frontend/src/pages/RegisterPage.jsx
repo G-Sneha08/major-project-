@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { UserPlus, Users, CheckCircle2, AlertCircle, ScanFace, Mic, LogIn } from 'lucide-react';
-import { apiFetch } from '../utils/api';
+import { apiFetch, extractApiErrorMessage } from '../utils/api';
 
 export default function RegisterPage({ onUserSelectForEnroll, onUserSelectForVoiceEnroll, currentUser, onRequireLogin }) {
   const [userId, setUserId] = useState('');
@@ -56,12 +56,17 @@ export default function RegisterPage({ onUserSelectForEnroll, onUserSelectForVoi
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
       if (!res.ok) {
-        throw new Error(data.detail || 'Registration failed');
+        throw new Error(extractApiErrorMessage(data, 'Registration failed.'));
       }
 
-      setMessage({ type: 'success', text: `Subject "${data.user_id}" registered successfully!` });
+      setMessage({
+        type: 'success',
+        text: currentUser
+          ? `Subject "${data.user_id}" registered successfully!`
+          : `Subject "${data.user_id}" registered successfully! Sign in to enroll face or voice biometrics.`,
+      });
       setUserId('');
       setFullName('');
       setEmail('');
@@ -160,6 +165,9 @@ export default function RegisterPage({ onUserSelectForEnroll, onUserSelectForVoi
                 autoComplete="new-password"
                 required
               />
+              <small style={{ display: 'block', marginTop: '0.35rem', color: 'var(--text-muted)', fontSize: '0.75rem' }}>
+                At least 12 characters with uppercase, lowercase, and a number.
+              </small>
             </div>
             <div className="form-group">
               <label className="form-label">Confirm Password *</label>

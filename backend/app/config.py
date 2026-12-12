@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     APP_ENVIRONMENT: str = os.getenv("APP_ENVIRONMENT", "development")
     CORS_ALLOWED_ORIGINS: str = os.getenv(
         "CORS_ALLOWED_ORIGINS",
-        "http://localhost:5173,http://127.0.0.1:5173",
+        "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173",
     )
     SESSION_TTL_SECONDS: int = int(os.getenv("SESSION_TTL_SECONDS", "1800"))
     SESSION_COOKIE_NAME: str = os.getenv("SESSION_COOKIE_NAME", "biometric_session")

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { LogIn, AlertCircle, ShieldCheck } from 'lucide-react';
+import { extractApiErrorMessage } from '../utils/api';
 
 export default function LoginPage({ onLoginSuccess }) {
   const [userId, setUserId] = useState('');
@@ -18,8 +19,8 @@ export default function LoginPage({ onLoginSuccess }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ user_id: userId.trim(), password }),
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.detail || 'Login failed.');
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(extractApiErrorMessage(data, 'Login failed.'));
       onLoginSuccess?.({ ...data.user, csrf_token: data.csrf_token });
     } catch (loginError) {
       setError(loginError.message || 'Login failed.');

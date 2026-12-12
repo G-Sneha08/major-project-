@@ -572,3 +572,63 @@ def test_users_and_auth_logs_prevent_cross_user_exposure(isolated_client):
     bob_logs = client.get("/api/v1/auth/logs", cookies=bob["cookies"])
     assert bob_logs.status_code == 200
     assert [log["attempt_id"] for log in bob_logs.json()] == ["bob-attempt-1"]
+
+
+def test_vite_port_3000_register_login_session_logout_and_blank_email(isolated_client):
+    client, _ = isolated_client
+
+    for origin in ("http://localhost:3000", "http://127.0.0.1:3000"):
+        user_id = f"user_{'local' if 'localhost' in origin else 'ip'}"
+        reg = client.post(
+            "/api/v1/users/register",
+            json={
+                "user_id": user_id,
+                "full_name": "Origin User",
+                "email": "   ",
+                "password": "StrongPassword123",
+            },
+            headers={"Origin": origin},
+        )
+        assert reg.status_code == 201
+        assert reg.json()["email"] is None
+
+        bad_login = client.post(
+            "/api/v1/auth/login",
+            json={"user_id": user_id, "password": "WrongPassword123"},
+            headers={"Origin": origin},
+        )
+        assert bad_login.status_code == 401
+
+        login_resp = client.post(
+            "/api/v1/auth/login",
+            json={"user_id": user_id, "password": "StrongPassword123"},
+            headers={"Origin": origin},
+        )
+        assert login_resp.status_code == 200
+        cookies = dict(login_resp.cookies)
+        csrf_token = login_resp.json()["csrf_token"]
+        assert "biometric_session" in cookies
+        assert "biometric_csrf" in cookies
+
+        me_resp = client.get("/api/v1/auth/me", cookies=cookies)
+        assert me_resp.status_code == 200
+        assert me_resp.json()["user_id"] == user_id
+
+        users_resp = client.get("/api/v1/users", cookies=cookies)
+        assert users_resp.status_code == 200
+        assert [u["user_id"] for u in users_resp.json()] == [user_id]
+
+        logout_resp = client.post(
+            "/api/v1/auth/logout",
+            cookies=cookies,
+            headers={"Origin": origin, "X-CSRF-Token": csrf_token},
+        )
+        assert logout_resp.status_code == 200
+        assert client.get("/api/v1/auth/me", cookies=cookies).status_code == 401
+
+    disallowed = client.post(
+        "/api/v1/auth/login",
+        json={"user_id": "user_local", "password": "StrongPassword123"},
+        headers={"Origin": "https://evil.example"},
+    )
+    assert disallowed.status_code == 403

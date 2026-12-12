@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   apiFetch,
   buildAuthenticatedRequestInit,
+  extractApiErrorMessage,
   getCsrfToken,
   readCookie,
 } from './api.js';
@@ -75,4 +76,23 @@ test('apiFetch delegates to fetch with credentials and CSRF header', async () =>
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test('extractApiErrorMessage handles strings, Pydantic 422 arrays, objects, and fallbacks', () => {
+  assert.equal(
+    extractApiErrorMessage({ detail: 'Invalid account credentials.' }, 'Fallback'),
+    'Invalid account credentials.',
+  );
+  assert.equal(
+    extractApiErrorMessage(
+      { detail: [{ loc: ['body', 'password'], msg: 'String should have at least 12 characters' }] },
+      'Fallback',
+    ),
+    'password: String should have at least 12 characters',
+  );
+  assert.equal(
+    extractApiErrorMessage({ detail: { message: 'Nested error detail.' } }, 'Fallback'),
+    'Nested error detail.',
+  );
+  assert.equal(extractApiErrorMessage(null, 'Fallback'), 'Fallback');
 });
