@@ -1,43 +1,58 @@
-import React, { useState, useEffect } from 'react';
-import { UserPlus, Users, CheckCircle2, AlertCircle, ArrowRight, ScanFace } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { UserPlus, Users, CheckCircle2, AlertCircle, ScanFace, Mic, LogIn } from 'lucide-react';
+import { apiFetch } from '../utils/api';
 
-export default function RegisterPage({ onUserSelectForEnroll }) {
+export default function RegisterPage({ onUserSelectForEnroll, onUserSelectForVoiceEnroll, currentUser, onRequireLogin }) {
   const [userId, setUserId] = useState('');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState(null);
   const [users, setUsers] = useState([]);
 
-  const loadUsers = async () => {
+  const loadUsers = useCallback(async () => {
+    if (!currentUser) {
+      setUsers([]);
+      return;
+    }
     try {
-      const res = await fetch('/api/v1/users');
+      const res = await apiFetch('/api/v1/users', {}, currentUser);
       if (res.ok) {
         const data = await res.json();
         setUsers(data);
+      } else if (res.status === 401) {
+        setUsers([]);
       }
     } catch (err) {
       console.error("Failed to load users", err);
     }
-  };
+  }, [currentUser]);
 
   useEffect(() => {
     loadUsers();
-  }, []);
+  }, [loadUsers]);
 
   const handleRegister = async (e) => {
     e.preventDefault();
+    if (password !== confirmPassword) {
+      setMessage({ type: 'error', text: 'Passwords do not match.' });
+      return;
+    }
     setLoading(true);
     setMessage(null);
 
     try {
       const res = await fetch('/api/v1/users/register', {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           user_id: userId.trim(),
           full_name: fullName.trim(),
           email: email.trim() || undefined,
+          password,
         }),
       });
 
@@ -50,6 +65,8 @@ export default function RegisterPage({ onUserSelectForEnroll }) {
       setUserId('');
       setFullName('');
       setEmail('');
+      setPassword('');
+      setConfirmPassword('');
       loadUsers();
     } catch (err) {
       setMessage({ type: 'error', text: err.message });
@@ -131,6 +148,32 @@ export default function RegisterPage({ onUserSelectForEnroll }) {
                 onChange={(e) => setEmail(e.target.value)}
               />
             </div>
+            <div className="form-group">
+              <label className="form-label">Password *</label>
+              <input
+                type="password"
+                className="form-input"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                minLength={12}
+                maxLength={128}
+                autoComplete="new-password"
+                required
+              />
+            </div>
+            <div className="form-group">
+              <label className="form-label">Confirm Password *</label>
+              <input
+                type="password"
+                className="form-input"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                minLength={12}
+                maxLength={128}
+                autoComplete="new-password"
+                required
+              />
+            </div>
 
             <button type="submit" className="btn btn-primary" style={{ width: '100%', marginTop: '0.5rem' }} disabled={loading}>
               <UserPlus size={16} />
@@ -151,7 +194,18 @@ export default function RegisterPage({ onUserSelectForEnroll }) {
             </button>
           </div>
 
-          {users.length === 0 ? (
+          {!currentUser ? (
+            <div style={{ textAlign: 'center', padding: '2.5rem 1rem', color: 'var(--text-muted)' }}>
+              <p style={{ marginBottom: '1rem' }}>
+                Sign in to view your account&apos;s biometric enrollment status and enroll face or voice templates.
+              </p>
+              {onRequireLogin && (
+                <button type="button" className="btn btn-primary" onClick={onRequireLogin}>
+                  <LogIn size={16} /> Sign In
+                </button>
+              )}
+            </div>
+          ) : users.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '2.5rem 1rem', color: 'var(--text-muted)' }}>
               No subjects registered yet. Create one above to begin.
             </div>
@@ -163,6 +217,7 @@ export default function RegisterPage({ onUserSelectForEnroll }) {
                     <th style={{ padding: '0.65rem 0.5rem' }}>Subject ID</th>
                     <th style={{ padding: '0.65rem 0.5rem' }}>Full Name</th>
                     <th style={{ padding: '0.65rem 0.5rem' }}>Face Template</th>
+                    <th style={{ padding: '0.65rem 0.5rem' }}>Voice Template</th>
                     <th style={{ padding: '0.65rem 0.5rem', textAlign: 'right' }}>Action</th>
                   </tr>
                 </thead>
@@ -180,15 +235,32 @@ export default function RegisterPage({ onUserSelectForEnroll }) {
                           <span className="badge badge-warning">Pending</span>
                         )}
                       </td>
+                      <td style={{ padding: '0.75rem 0.5rem' }}>
+                        {u.is_voice_enrolled ? (
+                          <span className="badge badge-success">Enrolled (AES)</span>
+                        ) : (
+                          <span className="badge badge-warning">Pending</span>
+                        )}
+                      </td>
                       <td style={{ padding: '0.75rem 0.5rem', textAlign: 'right' }}>
-                        <button
-                          className="btn btn-secondary"
-                          style={{ fontSize: '0.78rem', padding: '0.35rem 0.75rem' }}
-                          onClick={() => onUserSelectForEnroll(u.user_id)}
-                        >
-                          <ScanFace size={14} />
-                          {u.is_face_enrolled ? 'Re-enroll' : 'Enroll'}
-                        </button>
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.4rem' }}>
+                          <button
+                            className="btn btn-secondary"
+                            style={{ fontSize: '0.78rem', padding: '0.35rem 0.75rem' }}
+                            onClick={() => onUserSelectForEnroll(u.user_id)}
+                          >
+                            <ScanFace size={14} />
+                            {u.is_face_enrolled ? 'Face' : 'Face Enroll'}
+                          </button>
+                          <button
+                            className="btn btn-secondary"
+                            style={{ fontSize: '0.78rem', padding: '0.35rem 0.75rem' }}
+                            onClick={() => onUserSelectForVoiceEnroll(u.user_id)}
+                          >
+                            <Mic size={14} />
+                            {u.is_voice_enrolled ? 'Voice' : 'Voice Enroll'}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}

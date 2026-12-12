@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Shield, ShieldCheck, UserPlus, ScanFace, CheckCircle2, LayoutDashboard, Cpu } from 'lucide-react';
+import { ShieldCheck, UserPlus, ScanFace, CheckCircle2, LayoutDashboard, Mic } from 'lucide-react';
 
-export default function Navbar({ activeTab, setActiveTab }) {
+export default function Navbar({ activeTab, setActiveTab, currentUser, onLogin, onLogout }) {
   const [systemStatus, setSystemStatus] = useState(null);
 
   useEffect(() => {
@@ -25,8 +25,8 @@ export default function Navbar({ activeTab, setActiveTab }) {
     { id: 'register', label: '1. Registration', icon: UserPlus },
     { id: 'enroll', label: '2. Face Enrollment', icon: ScanFace },
     { id: 'verify', label: '3. Face Verification', icon: CheckCircle2 },
-    { id: 'voice_enroll', label: '4. Voice Enrollment', icon: Cpu },
-    { id: 'voice_verify', label: '5. Voice Verification', icon: ShieldCheck },
+    { id: 'voice-enroll', label: '4. Voice Enrollment', icon: Mic },
+    { id: 'voice-verify', label: '5. Voice Verification', icon: CheckCircle2 },
     { id: 'dashboard', label: 'Security Dashboard', icon: LayoutDashboard },
   ];
 
@@ -74,7 +74,7 @@ export default function Navbar({ activeTab, setActiveTab }) {
         </div>
 
         {/* Navigation Tabs */}
-        <nav style={{ display: 'flex', gap: '0.35rem', backgroundColor: 'rgba(255, 255, 255, 0.04)', padding: '0.3rem', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.06)' }}>
+        <nav style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '0.35rem', backgroundColor: 'rgba(255, 255, 255, 0.04)', padding: '0.3rem', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.06)' }}>
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -107,6 +107,18 @@ export default function Navbar({ activeTab, setActiveTab }) {
 
         {/* System Health Pill */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+          {currentUser ? (
+            <>
+              <span style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>{currentUser.user_id}</span>
+              <button type="button" className="btn btn-secondary" onClick={onLogout} style={{ padding: '0.35rem 0.65rem' }}>
+                Logout
+              </button>
+            </>
+          ) : (
+            <button type="button" className="btn btn-primary" onClick={onLogin} style={{ padding: '0.35rem 0.65rem' }}>
+              Login
+            </button>
+          )}
           <div style={{
             display: 'flex',
             alignItems: 'center',
@@ -125,7 +137,7 @@ export default function Navbar({ activeTab, setActiveTab }) {
               borderRadius: '50%',
               backgroundColor: systemStatus?.status === 'ONLINE' ? '#10b981' : '#f43f5e'
             }} className="pulse-indicator" />
-            <span>{systemStatus?.status === 'ONLINE' ? 'ArcFace & MySQL Online' : 'Connecting...'}</span>
+            <span>{systemStatus?.status === 'ONLINE' ? `Backend Online | ${systemStatus.database}` : 'Connecting...'}</span>
           </div>
         </div>
       </div>

@@ -1,39 +1,52 @@
-import React, { useState, useEffect } from 'react';
-import { LayoutDashboard, ShieldCheck, CheckCircle2, XCircle, AlertTriangle, Database, Cpu, Lock, RefreshCw, Users, Activity } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { LayoutDashboard, ShieldCheck, CheckCircle2, XCircle, AlertTriangle, Database, Cpu, Lock, RefreshCw, Users, Activity, LogIn } from 'lucide-react';
+import { apiFetch } from '../utils/api';
 
-export default function DashboardPage() {
+export default function DashboardPage({ currentUser, onRequireLogin }) {
   const [logs, setLogs] = useState([]);
   const [users, setUsers] = useState([]);
   const [status, setStatus] = useState(null);
   const [loading, setLoading] = useState(false);
 
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     setLoading(true);
     try {
+      const statusPromise = fetch('/api/v1/system/status');
+      if (!currentUser) {
+        setLogs([]);
+        setUsers([]);
+        const statusRes = await statusPromise;
+        if (statusRes.ok) setStatus(await statusRes.json());
+        return;
+      }
+
       const [logsRes, usersRes, statusRes] = await Promise.all([
-        fetch('/api/v1/auth/logs'),
-        fetch('/api/v1/users'),
-        fetch('/api/v1/system/status')
+        apiFetch('/api/v1/auth/logs', {}, currentUser),
+        apiFetch('/api/v1/users', {}, currentUser),
+        statusPromise
       ]);
 
       if (logsRes.ok) setLogs(await logsRes.json());
+      else if (logsRes.status === 401) setLogs([]);
       if (usersRes.ok) setUsers(await usersRes.json());
+      else if (usersRes.status === 401) setUsers([]);
       if (statusRes.ok) setStatus(await statusRes.json());
     } catch (err) {
       console.error("Dashboard data load error", err);
     } finally {
       setLoading(false);
     }
-  };
+  }, [currentUser]);
 
   useEffect(() => {
     fetchData();
     const interval = setInterval(fetchData, 10000);
     return () => clearInterval(interval);
-  }, []);
+  }, [fetchData]);
 
   const enrolledCount = users.filter(u => u.is_face_enrolled).length;
-  const acceptedAttempts = logs.filter(l => l.decision === 'ACCEPT').length;
+  const voiceEnrolledCount = users.filter(u => u.is_voice_enrolled).length;
+  const acceptedAttempts = logs.filter(l => l.decision === 'ACCEPT' || l.decision === 'MATCH').length;
   const acceptRate = logs.length > 0 ? ((acceptedAttempts / logs.length) * 100).toFixed(1) : 0;
 
   return (
@@ -77,6 +90,17 @@ export default function DashboardPage() {
 
         <div className="glass-card">
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: 'var(--text-muted)', marginBottom: '0.5rem' }}>
+            <span style={{ fontSize: '0.82rem', fontWeight: 600 }}>Enrolled Voices (AES)</span>
+            <Lock size={18} color="var(--cyan)" />
+          </div>
+          <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--cyan)' }}>{voiceEnrolledCount}</div>
+          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
+            192-d ECAPA-TDNN templates
+          </div>
+        </div>
+
+        <div className="glass-card">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: 'var(--text-muted)', marginBottom: '0.5rem' }}>
             <span style={{ fontSize: '0.82rem', fontWeight: 600 }}>Verifications Evaluated</span>
             <Activity size={18} color="var(--emerald)" />
           </div>
@@ -115,9 +139,11 @@ export default function DashboardPage() {
 
           <div style={{ padding: '0.85rem', backgroundColor: 'rgba(255,255,255,0.02)', borderRadius: 'var(--radius-sm)', border: '1px solid rgba(255,255,255,0.05)' }}>
             <span style={{ color: 'var(--text-muted)', display: 'block' }}>Database:</span>
-            <strong style={{ color: '#fff' }}>MySQL 8.0 Server</strong>
+            <strong style={{ color: '#fff' }}>{status?.database || 'Database status unavailable'}</strong>
             <div style={{ marginTop: '0.25rem' }}>
-              <span className="badge badge-success">biometric_auth (Connected)</span>
+              <span className={`badge ${status?.database_connected ? 'badge-success' : 'badge-danger'}`}>
+                {status?.database_connected ? 'Connected' : 'Unavailable'}
+              </span>
             </div>
           </div>
 
@@ -145,7 +171,18 @@ export default function DashboardPage() {
           <ShieldCheck size={18} color="var(--cyan)" /> Verification Audit Log ({logs.length})
         </h3>
 
-        {logs.length === 0 ? (
+        {!currentUser ? (
+          <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
+            <p style={{ marginBottom: '1rem' }}>
+              Sign in to view your biometric enrollment metrics and verification audit logs.
+            </p>
+            {onRequireLogin && (
+              <button type="button" className="btn btn-primary" onClick={onRequireLogin}>
+                <LogIn size={16} /> Sign In
+              </button>
+            )}
+          </div>
+        ) : logs.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
             No verification attempts recorded yet.
           </div>
@@ -184,7 +221,7 @@ export default function DashboardPage() {
                       {log.threshold.toFixed(2)}
                     </td>
                     <td style={{ padding: '0.65rem 0.5rem' }}>
-                      <span className={`badge ${log.decision === 'ACCEPT' ? 'badge-success' : (log.decision === 'STEP_UP' ? 'badge-warning' : 'badge-danger')}`}>
+                      <span className={`badge ${log.decision === 'ACCEPT' || log.decision === 'MATCH' ? 'badge-success' : (log.decision === 'STEP_UP' ? 'badge-warning' : 'badge-danger')}`}>
                         {log.decision}
                       </span>
                     </td>

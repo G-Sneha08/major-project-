@@ -15,8 +15,11 @@ when spoof_probability >= threshold, and genuine/live (0) otherwise.
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
 import json
 from pathlib import Path
+import sys
 from typing import Any, Sequence
 
 import cv2
@@ -30,6 +33,9 @@ DEFAULT_MODEL_KEY = "combined:test_fold_4"
 CLASS_MAPPING = {0: "genuine/live", 1: "spoof/attack"}
 SUPPORTED_VIDEO_EXTS = {".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v"}
 SUPPORTED_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
+LIVENESS_FRAME_COUNT = 5
+MAX_FRAME_BYTES = 2 * 1024 * 1024
+MAX_FRAME_INPUT_BYTES = 16 * 1024 * 1024
 
 
 def _load_haar_detector():
@@ -182,6 +188,36 @@ def aggregate_video_feature(frames: Sequence[np.ndarray], feature_set: str) -> n
     if not np.isfinite(video_vector).all():
         raise ValueError("Extracted feature vector contains NaN or infinite values.")
     return video_vector
+
+
+def _read_bgr_frames_from_stdin() -> list[np.ndarray]:
+    raw_payload = sys.stdin.buffer.read(MAX_FRAME_INPUT_BYTES + 1)
+    if len(raw_payload) > MAX_FRAME_INPUT_BYTES:
+        raise ValueError("Liveness frame payload exceeds the configured limit.")
+
+    payload = json.loads(raw_payload)
+    encoded_frames = payload.get("frames") if isinstance(payload, dict) else None
+    if not isinstance(encoded_frames, list) or len(encoded_frames) != LIVENESS_FRAME_COUNT:
+        raise ValueError(f"Exactly {LIVENESS_FRAME_COUNT} liveness frames are required.")
+
+    frames: list[np.ndarray] = []
+    total_frame_bytes = 0
+    for encoded_frame in encoded_frames:
+        if not isinstance(encoded_frame, str):
+            raise ValueError("Each liveness frame must be a base64-encoded image.")
+        frame_bytes = base64.b64decode(encoded_frame, validate=True)
+        total_frame_bytes += len(frame_bytes)
+        if len(frame_bytes) > MAX_FRAME_BYTES or total_frame_bytes > MAX_FRAME_BYTES * LIVENESS_FRAME_COUNT:
+            raise ValueError("Liveness frame payload exceeds the configured limit.")
+        try:
+            frame = cv2.imdecode(np.frombuffer(frame_bytes, dtype=np.uint8), cv2.IMREAD_COLOR)
+        except cv2.error as error:
+            raise ValueError("A liveness frame could not be decoded.") from error
+        if frame is None:
+            raise ValueError("A liveness frame could not be decoded.")
+        frames.append(frame)
+    return frames
+
 
 
 class RoseLivenessPredictor:
@@ -406,9 +442,21 @@ def main() -> None:
         action="store_true",
         help="List all available checkpoints from model_manifest.json and exit",
     )
+    parser.add_argument(
+        "--check-model",
+        action="store_true",
+        help="Load the selected checkpoint and report model readiness",
+    )
+    parser.add_argument(
+        "--frames-stdin",
+        action="store_true",
+        help="Read exactly five base64-encoded JPEG frames from stdin and predict once",
+    )
     args = parser.parse_args()
 
     if args.list_models:
+        if args.input or args.frames_stdin or args.check_model:
+            parser.error("--list-models cannot be combined with an input, --frames-stdin, or --check-model.")
         manifest = json.loads(DEFAULT_MANIFEST_PATH.read_text(encoding="utf-8"))
         for key, entry in manifest.items():
             print(
@@ -417,8 +465,36 @@ def main() -> None:
             )
         return
 
+    if args.check_model:
+        if args.input or args.frames_stdin:
+            parser.error("--check-model cannot be combined with an input or --frames-stdin.")
+        predictor = RoseLivenessPredictor(model_key=args.model_key)
+        print(json.dumps({"ready": True, "model_key": predictor.model_key}))
+        return
+
+    if args.frames_stdin:
+        if args.input:
+            parser.error("Do not provide a path together with --frames-stdin.")
+        try:
+            frames = _read_bgr_frames_from_stdin()
+        except (binascii.Error, json.JSONDecodeError, TypeError, ValueError) as error:
+            print(json.dumps({
+                "error_code": "INVALID_LIVENESS_INPUT",
+                "message": str(error),
+            }))
+            raise SystemExit(2) from error
+        predictor = RoseLivenessPredictor(
+            model_key=args.model_key,
+            ensemble=args.ensemble,
+            feature_set=args.feature_set,
+            threshold=args.threshold,
+            crop_face=args.crop_face,
+        )
+        print(json.dumps(predictor.predict_bgr_frames(frames), allow_nan=False))
+        return
+
     if not args.input:
-        parser.error("Provide an input video/image/directory path, or pass --list-models.")
+        parser.error("Provide an input video/image/directory path, --frames-stdin, or --list-models.")
 
     predictor = RoseLivenessPredictor(
         model_key=args.model_key,
@@ -427,7 +503,14 @@ def main() -> None:
         threshold=args.threshold,
         crop_face=args.crop_face,
     )
-    outputs = predictor.predict_path(args.input)
+    try:
+        outputs = predictor.predict_path(args.input)
+    except (FileNotFoundError, RuntimeError, ValueError) as error:
+        print(json.dumps({
+            "error_code": "INVALID_MEDIA",
+            "message": "The input media could not be decoded for liveness inference.",
+        }))
+        raise SystemExit(2) from error
     print(json.dumps(outputs[0] if len(outputs) == 1 else outputs, indent=2))
 
 

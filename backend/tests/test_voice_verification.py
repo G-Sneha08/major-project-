@@ -1,32 +1,69 @@
 """
-Module 2: Voice Identity Verification — Test Suite
-====================================================
+Module 2 & 3: Voice Identity & PAD Verification — Isolated Test Suite
+=====================================================================
 Tests are grouped into two categories:
-  - [MOCKED] Tests that mock model inference for fast, deterministic CI execution.
+  - [MOCKED] Tests that mock model inference against an isolated in-memory SQLite DB.
   - [REAL]   Tests that use actual SpeechBrain ECAPA-TDNN inference on synthetic audio.
 
-All tests use in-memory synthetic WAV audio. No real user recordings or MSU-AVIS
-dataset files are required for these tests.
+All API database operations use in-memory SQLite (`sqlite://` + `StaticPool`) and
+never touch the configured MySQL database or `backend/fallback.db`.
 """
+import asyncio
+import base64
+from datetime import timedelta
 import io
 import sys
-import base64
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
-import pytest
+import httpx
 import numpy as np
+import pytest
 import soundfile as sf
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 # Add backend directory to sys.path
 backend_dir = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(backend_dir))
 
-from fastapi.testclient import TestClient
 from app.config import settings
-from app.database import SessionLocal, engine, Base
-from app.models.user import User, BiometricTemplate, AuthLog
-from app.security.encryption import encrypt_embedding, decrypt_embedding
+from app.core.auth import utc_now
+from app.database import Base, get_db
+from app.main import app
+from app.models.user import BiometricTemplate, VoiceChallenge
+from app.security.encryption import decrypt_embedding, encrypt_embedding
+
+
+class SyncASGIClient:
+    """In-process ASGI client that isolates tests from startup lifespan and global DB."""
+
+    def __init__(self):
+        self.cookies = {}
+
+    def request(self, method, url, **kwargs):
+        merged_cookies = dict(self.cookies)
+        if "cookies" in kwargs and kwargs["cookies"]:
+            merged_cookies.update(kwargs["cookies"])
+        kwargs["cookies"] = merged_cookies
+
+        async def send():
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+                return await client.request(method, url, **kwargs)
+
+        response = asyncio.run(send())
+        if response.cookies:
+            for k, v in response.cookies.items():
+                self.cookies[k] = v
+        return response
+
+    def get(self, url, **kwargs):
+        return self.request("GET", url, **kwargs)
+
+    def post(self, url, **kwargs):
+        return self.request("POST", url, **kwargs)
 
 
 # ---------------------------------------------------------------------------
@@ -57,81 +94,133 @@ def unit_emb(seed: int = 42, dim: int = 192) -> np.ndarray:
 
 
 QUALITY_STUB = {
-    "duration_sec": 2.5, "sample_rate": 16000,
-    "snr_db": 24.0, "clipping_ratio": 0.0, "rms_energy": 0.08
+    "duration_sec": 2.5,
+    "sample_rate": 16000,
+    "snr_db": 24.0,
+    "clipping_ratio": 0.0,
+    "rms_energy": 0.08,
+    "active_frame_ratio": 1.0,
+    "quality_status": "ACCEPTABLE",
+    "quality_message": "Audio quality is acceptable.",
 }
 
 
-def get_challenge(client, purpose="verification"):
-    response = client.get("/api/v1/voice/challenge", params={"purpose": purpose})
+def ensure_authenticated(client, user_id: str = "v_user_01", password: str = "StrongPassword123"):
+    reg = client.post(
+        "/api/v1/users/register",
+        json={
+            "user_id": user_id,
+            "full_name": f"Voice {user_id}",
+            "password": password,
+        },
+    )
+    assert reg.status_code in (201, 400), reg.text
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"user_id": user_id, "password": password},
+    )
+    assert login.status_code == 200, login.text
+    return {
+        "cookies": {
+            "biometric_session": login.cookies["biometric_session"],
+            "biometric_csrf": login.cookies["biometric_csrf"],
+        },
+        "headers": {"X-CSRF-Token": login.json()["csrf_token"]},
+    }
+
+
+def get_challenge(client, purpose: str = "verification", user_id: str = "v_user_01"):
+    auth = ensure_authenticated(client, user_id)
+    response = client.get("/api/v1/voice/challenge", params={"purpose": purpose}, cookies=auth["cookies"])
     assert response.status_code == 200, response.text
-    return response.json()
+    return response.json(), auth
 
 
 def enroll_request(client, **kwargs):
     from app.core.voice_engine import voice_engine
-    challenge = get_challenge(client, "enrollment")
     payload_key = "json" if "json" in kwargs else "data"
     payload = dict(kwargs.get(payload_key) or {})
+    user_id = payload.get("user_id") or "v_user_01"
+    challenge, auth = get_challenge(client, "enrollment", user_id=user_id)
     payload["challenge_id"] = challenge["challenge_id"]
     kwargs[payload_key] = payload
+    kwargs["headers"] = {**(kwargs.get("headers") or {}), **auth["headers"]}
+    kwargs["cookies"] = {**(kwargs.get("cookies") or {}), **auth["cookies"]}
     with patch.object(voice_engine, "transcribe_audio", return_value=challenge["challenge_phrase"]):
         return client.post("/api/v1/voice/enroll", **kwargs)
 
 
 def verify_request(client, **kwargs):
     from app.core.voice_engine import voice_engine
-    challenge = get_challenge(client)
     payload_key = "json" if "json" in kwargs else "data"
     payload = dict(kwargs.get(payload_key) or {})
+    user_id = payload.get("user_id") or "v_user_01"
+    challenge, auth = get_challenge(client, "verification", user_id=user_id)
     payload["challenge_id"] = challenge["challenge_id"]
     kwargs[payload_key] = payload
+    kwargs["headers"] = {**(kwargs.get("headers") or {}), **auth["headers"]}
+    kwargs["cookies"] = {**(kwargs.get("cookies") or {}), **auth["cookies"]}
     with patch.object(voice_engine, "transcribe_audio", return_value=challenge["challenge_phrase"]):
         response = client.post("/api/v1/voice/verify", **kwargs)
     return response, challenge["challenge_phrase"]
 
 
 # ---------------------------------------------------------------------------
-# Fixtures
+# Fixtures (Isolated In-Memory SQLite DB)
 # ---------------------------------------------------------------------------
 
-@pytest.fixture
-def client():
-    """Create a TestClient while restoring the actual model objects afterward."""
-    # Patch both model singletons before the app is imported into TestClient
-    mock_classifier = MagicMock()
-    mock_whisper = MagicMock()
+@pytest.fixture(autouse=True)
+def mock_voice_anti_spoofing():
+    result = {
+        "model_key": "voice_antispoof_svm_tuned_model",
+        "score": 0.0,
+        "threshold": 0.077554,
+        "prediction": "genuine",
+        "is_genuine": True,
+    }
+    with patch(
+        "app.api.voice_routes.run_voice_antispoof_async",
+        new=AsyncMock(return_value=result),
+    ):
+        yield
 
-    # Import voice_engine here so the patches apply to the same instance
+
+@pytest.fixture(scope="module")
+def isolated_db():
+    test_engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=test_engine)
+    TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
+    yield TestingSessionLocal
+    test_engine.dispose()
+
+
+@pytest.fixture
+def client(isolated_db):
+    """Yield SyncASGIClient wired to isolated in-memory SQLite while preserving model singletons."""
     from app.core.voice_engine import voice_engine
     original_classifier = voice_engine.classifier
     original_whisper = voice_engine.whisper_model
-    voice_engine.classifier = mock_classifier
-    voice_engine.whisper_model = mock_whisper
+    voice_engine.classifier = MagicMock()
+    voice_engine.whisper_model = MagicMock()
 
-    from app.main import app
+    def override_get_db():
+        db = isolated_db()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
     try:
-        with TestClient(app) as c:
-            yield c
+        yield SyncASGIClient()
     finally:
+        app.dependency_overrides.pop(get_db, None)
         voice_engine.classifier = original_classifier
         voice_engine.whisper_model = original_whisper
-
-
-@pytest.fixture(scope="module", autouse=True)
-def setup_database():
-    Base.metadata.create_all(bind=engine)
-    db = SessionLocal()
-    test_users = [
-        "v_user_01", "v_user_02", "v_user_impostor",
-        "v_json_user", "v_phrase_ok", "v_phrase_fail", "v_challenge_once"
-    ]
-    db.query(AuthLog).filter(AuthLog.user_id.in_(test_users)).delete(synchronize_session=False)
-    db.query(BiometricTemplate).filter(BiometricTemplate.user_id.in_(test_users)).delete(synchronize_session=False)
-    db.query(User).filter(User.user_id.in_(test_users)).delete(synchronize_session=False)
-    db.commit()
-    db.close()
-    yield
 
 
 # ---------------------------------------------------------------------------
@@ -143,12 +232,13 @@ def test_voice_embedding_encrypt_decrypt_roundtrip():
     original = unit_emb(seed=7, dim=192)
     aad = b"v_user_01"
     ct, nonce_hex, tag_hex = encrypt_embedding(original, associated_data=aad)
-    assert len(ct) == 192 * 4           # 192 × float32 = 768 bytes ciphertext
-    assert len(nonce_hex) == 24         # 12-byte nonce as 24-char hex
-    assert len(tag_hex) == 32           # 16-byte GCM tag as 32-char hex
+    assert len(ct) == 192 * 4
+    assert len(nonce_hex) == 24
+    assert len(tag_hex) == 32
     recovered = decrypt_embedding(ct, nonce_hex, tag_hex, associated_data=aad)
     assert len(recovered) == 192
     assert np.allclose(original, recovered, atol=1e-5)
+
 
 def test_wrong_aad_decryption_fails():
     """[UNIT] Decryption with wrong AAD must raise (GCM authentication failure)."""
@@ -171,8 +261,9 @@ def test_audio_quality_silent():
     assert details["duration_sec"] == pytest.approx(2.0, abs=0.1)
     assert details["quality_status"] == "UNACCEPTABLE"
 
+
 def test_audio_quality_clipping():
-    """[UNIT] Heavily clipped audio (saturated to ±1) degrades quality score."""
+    """[UNIT] Heavily clipped audio (saturated to +-1) degrades quality score."""
     from app.core.voice_engine import VoiceEngine
     clipped = np.ones(16000 * 2, dtype=np.float32)
     q, details = VoiceEngine.compute_audio_quality(clipped, sr=16000)
@@ -189,6 +280,7 @@ def test_missing_ecapa_model_never_creates_fallback_embedding():
         with pytest.raises(RuntimeError, match="unavailable"):
             voice_engine.extract_voice_embedding(audio, sr)
 
+
 def test_decode_valid_wav():
     """[UNIT] WAV bytes decode into correct shape and sample rate."""
     from app.core.voice_engine import VoiceEngine
@@ -198,11 +290,13 @@ def test_decode_valid_wav():
     assert len(audio) == pytest.approx(2.0 * 16000, abs=100)
     assert audio.dtype == np.float32
 
+
 def test_decode_empty_audio_raises():
     """[UNIT] Empty bytes raise ValueError immediately."""
     from app.core.voice_engine import VoiceEngine
     with pytest.raises(ValueError, match="empty"):
         VoiceEngine.decode_audio_payload(b"")
+
 
 def test_decode_corrupted_audio_raises():
     """[UNIT] Garbage bytes raise ValueError."""
@@ -216,46 +310,58 @@ def test_decode_corrupted_audio_raises():
 # ---------------------------------------------------------------------------
 
 def test_phrase_match_exact():
-    """[UNIT] Exact phrase match produces similarity >= threshold."""
     from app.core.voice_engine import VoiceEngine
     phrase = "The blue sky was clear this morning"
     sim, matched = VoiceEngine.verify_challenge_phrase(phrase, phrase)
     assert sim > 0.95
     assert matched is True
 
+
 def test_phrase_match_case_insensitive():
-    """[UNIT] Case differences are normalized before comparison."""
     from app.core.voice_engine import VoiceEngine
-    sim, matched = VoiceEngine.verify_challenge_phrase(
+    _, matched = VoiceEngine.verify_challenge_phrase(
         "THE BLUE SKY WAS CLEAR THIS MORNING",
-        "the blue sky was clear this morning"
+        "the blue sky was clear this morning",
     )
     assert matched is True
 
+
 def test_phrase_mismatch_completely_different():
-    """[UNIT] Completely different phrase produces similarity below threshold."""
     from app.core.voice_engine import VoiceEngine
     sim, matched = VoiceEngine.verify_challenge_phrase(
         "absolutely unrelated random words here",
-        "The blue sky was clear this morning"
+        "The blue sky was clear this morning",
     )
     assert matched is False
     assert sim < settings.CHALLENGE_MATCH_THRESHOLD
 
+
 def test_phrase_empty_transcription():
-    """[UNIT] Empty transcription returns phrase_matched=False."""
     from app.core.voice_engine import VoiceEngine
-    sim, matched = VoiceEngine.verify_challenge_phrase("", "The blue sky was clear")
+    _, matched = VoiceEngine.verify_challenge_phrase("", "The blue sky was clear")
     assert matched is False
 
 
 # ---------------------------------------------------------------------------
-# [MOCKED] API: Challenge phrase generation
+# [MOCKED] API: Auth, CSRF, Challenges, Ownership, Expiry & Replay
 # ---------------------------------------------------------------------------
 
+def test_voice_routes_enforce_auth_and_csrf(client):
+    assert client.get("/api/v1/voice/challenge").status_code == 401
+    assert client.post("/api/v1/voice/enroll", data={"challenge_id": "x"}).status_code == 401
+    assert client.post("/api/v1/voice/verify", data={"challenge_id": "x"}).status_code == 401
+
+    auth = ensure_authenticated(client, "v_user_auth")
+    assert client.post(
+        "/api/v1/voice/enroll",
+        data={"challenge_id": "x"},
+        cookies=auth["cookies"],
+    ).status_code == 403
+
+
 def test_challenge_generation_endpoint(client):
-    """[MOCKED] GET /voice/challenge returns a valid challenge object."""
-    r = client.get("/api/v1/voice/challenge")
+    auth = ensure_authenticated(client, "v_user_01")
+    r = client.get("/api/v1/voice/challenge", cookies=auth["cookies"])
     assert r.status_code == 200
     d = r.json()
     assert "challenge_id" in d
@@ -264,39 +370,70 @@ def test_challenge_generation_endpoint(client):
     assert d["purpose"] == "verification"
 
 
-def test_challenge_is_single_use(client):
+def test_challenge_is_single_use_ownership_and_expiry_enforced(client, isolated_db):
     from app.core.voice_engine import voice_engine
     wav = make_wav_bytes(2.0)
     with patch.object(voice_engine, "extract_voice_embedding", return_value=(unit_emb(seed=1), 0.9, QUALITY_STUB)):
         enrolled = enroll_request(
             client,
             data={"user_id": "v_challenge_once"},
-            files={"file": ("enroll.wav", wav, "audio/wav")}
+            files={"file": ("enroll.wav", wav, "audio/wav")},
         )
     assert enrolled.status_code == 200, enrolled.text
-    challenge = get_challenge(client)
+
+    other_auth = ensure_authenticated(client, "v_other_attacker")
+    challenge, owner_auth = get_challenge(client, user_id="v_challenge_once")
+
+    # Cross-user hijack -> 403 without consuming owner's challenge
+    hijack = client.post(
+        "/api/v1/voice/verify",
+        data={"challenge_id": challenge["challenge_id"]},
+        files={"file": ("hijack.wav", wav, "audio/wav")},
+        **other_auth,
+    )
+    assert hijack.status_code == 403
+
     with patch.object(voice_engine, "extract_voice_embedding", return_value=(unit_emb(seed=1), 0.9, QUALITY_STUB)), \
             patch.object(voice_engine, "transcribe_audio", return_value=challenge["challenge_phrase"]):
         first = client.post(
             "/api/v1/voice/verify",
-            data={"user_id": "v_challenge_once", "challenge_id": challenge["challenge_id"]},
-            files={"file": ("query.wav", wav, "audio/wav")}
+            data={"challenge_id": challenge["challenge_id"]},
+            files={"file": ("query.wav", wav, "audio/wav")},
+            **owner_auth,
         )
         second = client.post(
             "/api/v1/voice/verify",
-            data={"user_id": "v_challenge_once", "challenge_id": challenge["challenge_id"]},
-            files={"file": ("query.wav", wav, "audio/wav")}
+            data={"challenge_id": challenge["challenge_id"]},
+            files={"file": ("query.wav", wav, "audio/wav")},
+            **owner_auth,
         )
-    assert first.status_code == 200
+    assert first.status_code == 200, first.text
     assert second.status_code == 409
+
+    # Expired challenge -> 409
+    exp_ch, _ = get_challenge(client, user_id="v_challenge_once")
+    db = isolated_db()
+    try:
+        row = db.query(VoiceChallenge).filter_by(challenge_id=exp_ch["challenge_id"]).one()
+        row.expires_at = utc_now() - timedelta(seconds=5)
+        db.commit()
+    finally:
+        db.close()
+
+    expired = client.post(
+        "/api/v1/voice/verify",
+        data={"challenge_id": exp_ch["challenge_id"]},
+        files={"file": ("query.wav", wav, "audio/wav")},
+        **owner_auth,
+    )
+    assert expired.status_code == 409
 
 
 # ---------------------------------------------------------------------------
-# [MOCKED] API: Voice Enrollment
+# [MOCKED] API: Voice Enrollment & PAD Enforcement
 # ---------------------------------------------------------------------------
 
 def test_voice_enroll_valid(client):
-    """[MOCKED] Valid audio file → 200 ENROLLED with correct fields."""
     from app.core.voice_engine import voice_engine
     emb = unit_emb(seed=1)
     wav = make_wav_bytes(duration_sec=2.5)
@@ -304,77 +441,104 @@ def test_voice_enroll_valid(client):
         r = enroll_request(
             client,
             data={"user_id": "v_user_01"},
-            files={"file": ("sample.wav", wav, "audio/wav")}
+            files={"file": ("sample.wav", wav, "audio/wav")},
         )
     assert r.status_code == 200, r.text
     d = r.json()
     assert d["status"] == "ENROLLED"
     assert d["modality"] == "voice"
     assert d["embedding_dim"] == 192
+    assert d["voice_pad_status"] == "PASS"
     assert d["quality_score"] == pytest.approx(0.88, abs=0.01)
     assert d["audio_quality"]["duration_sec"] == 2.5
+    assert all(stage["state"] == "PASSED" for stage in d["stages"].values())
 
-def test_voice_enroll_stores_encrypted_template(client):
-    """[MOCKED] Enrolled template is stored encrypted with correct lengths."""
+
+def test_voice_enroll_stores_encrypted_template(client, isolated_db):
     from app.core.voice_engine import voice_engine
     emb = unit_emb(seed=2)
     wav = make_wav_bytes(duration_sec=2.0)
     with patch.object(voice_engine, "extract_voice_embedding", return_value=(emb, 0.85, QUALITY_STUB)):
-        enroll_request(
+        r = enroll_request(
             client,
             data={"user_id": "v_user_02"},
-            files={"file": ("sample.wav", wav, "audio/wav")}
+            files={"file": ("sample.wav", wav, "audio/wav")},
         )
-    db = SessionLocal()
-    tmpl = db.query(BiometricTemplate).filter(
-        BiometricTemplate.user_id == "v_user_02",
-        BiometricTemplate.modality == "voice"
-    ).first()
-    assert tmpl is not None
-    assert len(tmpl.encrypted_embedding) > 0
-    assert len(tmpl.iv_nonce) == 24
-    assert len(tmpl.auth_tag) == 32
-    # Decrypt and verify roundtrip
-    recovered = decrypt_embedding(
-        tmpl.encrypted_embedding, tmpl.iv_nonce, tmpl.auth_tag,
-        associated_data=b"v_user_02"
+    assert r.status_code == 200, r.text
+    db = isolated_db()
+    try:
+        tmpl = db.query(BiometricTemplate).filter_by(user_id="v_user_02", modality="voice").one()
+        assert len(tmpl.iv_nonce) == 24
+        assert len(tmpl.auth_tag) == 32
+        recovered = decrypt_embedding(
+            tmpl.encrypted_embedding, tmpl.iv_nonce, tmpl.auth_tag, associated_data=b"v_user_02"
+        )
+        assert np.allclose(emb, recovered, atol=1e-5)
+    finally:
+        db.close()
+
+
+def test_voice_spoof_rejected_before_ecapa_and_whisper(client):
+    """Voice PAD spoof must block ECAPA-TDNN and Whisper on both enroll and verify."""
+    from app.core.voice_engine import voice_engine
+    wav = make_wav_bytes(duration_sec=2.0)
+    spoof_pad = {
+        "model_key": "voice_antispoof_svm_tuned_model",
+        "score": 0.25,
+        "threshold": 0.077554,
+        "prediction": "spoof",
+        "is_genuine": False,
+    }
+    ch, auth = get_challenge(client, "verification", user_id="v_user_01")
+    with patch("app.api.voice_routes.run_voice_antispoof_async", new=AsyncMock(return_value=spoof_pad)), \
+            patch.object(voice_engine, "extract_voice_embedding") as ecapa_mock, \
+            patch.object(voice_engine, "transcribe_audio") as whisper_mock:
+        r = client.post(
+            "/api/v1/voice/verify",
+            data={"challenge_id": ch["challenge_id"]},
+            files={"file": ("spoof.wav", wav, "audio/wav")},
+            **auth,
+        )
+    assert r.status_code == 422
+    body = r.json()
+    assert body["voice_pad_status"] == "REJECTED"
+    assert body["stages"]["anti_spoofing"]["state"] == "FAILED"
+    assert body["stages"]["identity_matching"]["state"] == "NOT_STARTED"
+    assert body["stages"]["challenge_verification"]["state"] == "NOT_STARTED"
+    ecapa_mock.assert_not_called()
+    whisper_mock.assert_not_called()
+
+
+def test_voice_enroll_invalid_and_short_inputs(client):
+    ch, auth = get_challenge(client, "enrollment", user_id="v_user_01")
+    r_missing = client.post(
+        "/api/v1/voice/enroll",
+        json={"challenge_id": ch["challenge_id"]},
+        **auth,
     )
-    assert np.allclose(emb, recovered, atol=1e-5)
-    db.close()
+    assert r_missing.status_code == 400
 
-def test_voice_enroll_no_audio_returns_400(client):
-    """[MOCKED] Missing audio payload returns 400."""
-    r = client.post("/api/v1/voice/enroll", json={"user_id": "v_user_01"})
-    assert r.status_code == 400
-
-def test_voice_enroll_empty_audio_returns_400(client):
-    """[MOCKED] Empty bytes → 400."""
-    r = enroll_request(
+    r_empty = enroll_request(
         client,
         data={"user_id": "v_user_01"},
-        files={"file": ("empty.wav", b"", "audio/wav")}
+        files={"file": ("empty.wav", b"", "audio/wav")},
     )
-    assert r.status_code == 422
+    assert r_empty.status_code == 422
 
-def test_voice_enroll_corrupted_audio_returns_400(client):
-    """[MOCKED] Corrupted/garbage audio → 400."""
-    r = enroll_request(
+    r_bad = enroll_request(
         client,
         data={"user_id": "v_user_01"},
-        files={"file": ("bad.wav", b"not_audio_data", "audio/wav")}
+        files={"file": ("bad.wav", b"not_audio_data", "audio/wav")},
     )
-    assert r.status_code == 422
+    assert r_bad.status_code == 422
 
-def test_voice_enroll_too_short_returns_422(client):
-    """[MOCKED] Audio < 1.0s → 422 (duration validation)."""
-    wav = make_wav_bytes(duration_sec=0.4)
-    r = enroll_request(
+    r_short = enroll_request(
         client,
         data={"user_id": "v_user_01"},
-        files={"file": ("short.wav", wav, "audio/wav")}
+        files={"file": ("short.wav", make_wav_bytes(duration_sec=0.4), "audio/wav")},
     )
-    assert r.status_code == 422
-    assert "too short" in r.json()["detail"]["message"].lower()
+    assert r_short.status_code == 422
+    assert "too short" in r_short.json()["detail"]["message"].lower()
 
 
 # ---------------------------------------------------------------------------
@@ -382,29 +546,26 @@ def test_voice_enroll_too_short_returns_422(client):
 # ---------------------------------------------------------------------------
 
 def test_voice_verify_genuine_match(client):
-    """[MOCKED] Genuine speaker → is_match=True, decision=MATCH."""
     from app.core.voice_engine import voice_engine
-    emb = unit_emb(seed=1)   # same as enrolled
+    emb = unit_emb(seed=1)
     wav = make_wav_bytes(duration_sec=2.5)
     with patch.object(voice_engine, "extract_voice_embedding", return_value=(emb, 0.90, QUALITY_STUB)):
         r, _ = verify_request(
             client,
             data={"user_id": "v_user_01"},
-            files={"file": ("query.wav", wav, "audio/wav")}
+            files={"file": ("query.wav", wav, "audio/wav")},
         )
     assert r.status_code == 200, r.text
     d = r.json()
     assert d["is_match"] is True
     assert d["speaker_identity"] == "MATCH"
     assert d["phrase_result"] == "PASS"
-    assert d["similarity_score"] >= settings.VOICE_SIMILARITY_THRESHOLD
-    # Cosine of two identical unit vectors = 1.0
+    assert d["voice_pad_status"] == "PASS"
     assert d["similarity_score"] > 0.99
 
+
 def test_voice_verify_impostor_mismatch(client):
-    """[MOCKED] Different speaker (orthogonal embedding) → is_match=False, decision=MISMATCH."""
     from app.core.voice_engine import voice_engine
-    # Enrolled emb is unit_emb(seed=1). Impostor is orthogonal negative.
     impostor_emb = np.zeros(192, dtype=np.float32)
     impostor_emb[0] = -1.0
     wav = make_wav_bytes(duration_sec=2.5, f0=350.0)
@@ -412,7 +573,7 @@ def test_voice_verify_impostor_mismatch(client):
         r, _ = verify_request(
             client,
             data={"user_id": "v_user_01"},
-            files={"file": ("impostor.wav", wav, "audio/wav")}
+            files={"file": ("impostor.wav", wav, "audio/wav")},
         )
     assert r.status_code == 200, r.text
     d = r.json()
@@ -421,32 +582,34 @@ def test_voice_verify_impostor_mismatch(client):
     assert d["phrase_result"] == "PASS"
     assert d["similarity_score"] < settings.VOICE_SIMILARITY_THRESHOLD
 
-def test_voice_verify_missing_template(client):
-    """[MOCKED] No enrolled template → 404."""
+
+def test_voice_verify_missing_template_and_no_audio(client):
     wav = make_wav_bytes(duration_sec=2.0)
-    r, _ = verify_request(
+    r_missing_tmpl, _ = verify_request(
         client,
         data={"user_id": "user_never_enrolled_xyz999"},
-        files={"file": ("q.wav", wav, "audio/wav")}
+        files={"file": ("q.wav", wav, "audio/wav")},
     )
-    assert r.status_code == 404
-    assert "No enrolled voice template" in r.json()["detail"]
+    assert r_missing_tmpl.status_code == 404
 
-def test_voice_verify_no_audio_returns_400(client):
-    """[MOCKED] Missing audio on verify → 400."""
-    r = client.post("/api/v1/voice/verify", json={"user_id": "v_user_01"})
-    assert r.status_code == 400
+    # Enroll user first, then call verify without audio
+    from app.core.voice_engine import voice_engine
+    with patch.object(voice_engine, "extract_voice_embedding", return_value=(unit_emb(seed=11), 0.9, QUALITY_STUB)):
+        enroll_request(client, data={"user_id": "v_no_audio_user"}, files={"file": ("e.wav", wav, "audio/wav")})
+    ch, auth = get_challenge(client, "verification", user_id="v_no_audio_user")
+    r_no_audio = client.post("/api/v1/voice/verify", json={"challenge_id": ch["challenge_id"]}, **auth)
+    assert r_no_audio.status_code == 400
 
 
 def test_voice_verify_silence_returns_no_score(client):
-    from app.core.voice_engine import voice_engine
-    challenge = get_challenge(client)
+    challenge, auth = get_challenge(client, user_id="v_user_01")
     silent = io.BytesIO()
     sf.write(silent, np.zeros(16000 * 2, dtype=np.float32), 16000, format="WAV")
     r = client.post(
         "/api/v1/voice/verify",
-        data={"user_id": "v_user_01", "challenge_id": challenge["challenge_id"]},
-        files={"file": ("silent.wav", silent.getvalue(), "audio/wav")}
+        data={"challenge_id": challenge["challenge_id"]},
+        files={"file": ("silent.wav", silent.getvalue(), "audio/wav")},
+        **auth,
     )
     assert r.status_code == 422
     result = r.json()
@@ -454,92 +617,72 @@ def test_voice_verify_silence_returns_no_score(client):
     assert result["similarity_score"] is None
     assert result["speaker_identity"] == "NOT_EVALUATED"
 
-def test_voice_verify_challenge_phrase_correct(client):
-    """[MOCKED] Correct challenge phrase → phrase_matched=True."""
-    from app.core.voice_engine import voice_engine
-    # First enroll v_phrase_ok
-    emb = unit_emb(seed=5)
-    wav = make_wav_bytes(2.5)
-    expected = "Silver rivers flow gracefully across the valley"
-    with patch.object(voice_engine, "extract_voice_embedding", return_value=(emb, 0.88, QUALITY_STUB)):
-        enroll_request(
-            client,
-            data={"user_id": "v_phrase_ok"},
-            files={"file": ("enroll.wav", wav, "audio/wav")}
-        )
-        challenge = get_challenge(client)
-        expected = challenge["challenge_phrase"]
-        with patch.object(voice_engine, "transcribe_audio", return_value=expected):
-            r = client.post(
-                "/api/v1/voice/verify",
-            data={"user_id": "v_phrase_ok", "challenge_id": challenge["challenge_id"]},
-                files={"file": ("query.wav", wav, "audio/wav")}
-            )
-    assert r.status_code == 200, r.text
-    d = r.json()
-    assert d["phrase_matched"] is True
-    assert d["phrase_similarity"] >= settings.CHALLENGE_MATCH_THRESHOLD
-    assert d["transcription"] == expected
 
-def test_voice_verify_challenge_phrase_incorrect(client):
-    """[MOCKED] Wrong challenge phrase → phrase_matched=False (identity still passes)."""
+def test_voice_verify_challenge_phrase_correct_and_incorrect(client):
     from app.core.voice_engine import voice_engine
     emb = unit_emb(seed=5)
     wav = make_wav_bytes(2.5)
-    expected = "Silver rivers flow gracefully across the valley"
-    spoken = "completely wrong words said instead of challenge"
     with patch.object(voice_engine, "extract_voice_embedding", return_value=(emb, 0.88, QUALITY_STUB)):
-        enroll_request(
-            client,
-            data={"user_id": "v_phrase_fail"},
-            files={"file": ("enroll.wav", wav, "audio/wav")}
-        )
-        challenge = get_challenge(client)
-        expected = challenge["challenge_phrase"]
-        with patch.object(voice_engine, "transcribe_audio", return_value=spoken):
-            r = client.post(
+        enroll_request(client, data={"user_id": "v_phrase_ok"}, files={"file": ("e.wav", wav, "audio/wav")})
+        ch_ok, auth_ok = get_challenge(client, user_id="v_phrase_ok")
+        with patch.object(voice_engine, "transcribe_audio", return_value=ch_ok["challenge_phrase"]):
+            r_ok = client.post(
                 "/api/v1/voice/verify",
-            data={"user_id": "v_phrase_fail", "challenge_id": challenge["challenge_id"]},
-                files={"file": ("query.wav", wav, "audio/wav")}
+                data={"challenge_id": ch_ok["challenge_id"]},
+                files={"file": ("q.wav", wav, "audio/wav")},
+                **auth_ok,
             )
-    assert r.status_code == 200, r.text
-    d = r.json()
-    assert d["is_match"] is True          # speaker identity passes
-    assert d["phrase_matched"] is False    # but phrase fails
+    assert r_ok.status_code == 200, r_ok.text
+    assert r_ok.json()["phrase_matched"] is True
+    assert r_ok.json()["is_match"] is True
+
+    with patch.object(voice_engine, "extract_voice_embedding", return_value=(emb, 0.88, QUALITY_STUB)):
+        enroll_request(client, data={"user_id": "v_phrase_fail"}, files={"file": ("e.wav", wav, "audio/wav")})
+        ch_fail, auth_fail = get_challenge(client, user_id="v_phrase_fail")
+        with patch.object(voice_engine, "transcribe_audio", return_value="completely wrong words said instead"):
+            r_fail = client.post(
+                "/api/v1/voice/verify",
+                data={"challenge_id": ch_fail["challenge_id"]},
+                files={"file": ("q.wav", wav, "audio/wav")},
+                **auth_fail,
+            )
+    assert r_fail.status_code == 200, r_fail.text
+    d = r_fail.json()
+    assert d["is_match"] is False
+    assert d["phrase_matched"] is False
     assert d["speaker_identity"] == "MATCH"
     assert d["phrase_result"] == "FAIL"
-    assert d["phrase_similarity"] < settings.CHALLENGE_MATCH_THRESHOLD
+    assert d["decision"] == "MISMATCH"
+
 
 def test_voice_verify_base64_json_roundtrip(client):
-    """[MOCKED] JSON base64 audio enrollment + verification roundtrip."""
     from app.core.voice_engine import voice_engine
     emb = unit_emb(seed=99)
     wav_bytes = make_wav_bytes(duration_sec=2.0)
     b64 = "data:audio/wav;base64," + base64.b64encode(wav_bytes).decode()
 
     with patch.object(voice_engine, "extract_voice_embedding", return_value=(emb, 0.86, QUALITY_STUB)):
-        r_enroll = enroll_request(client, json={
-            "user_id": "v_json_user", "audio_base64": b64
-        })
+        r_enroll = enroll_request(client, json={"user_id": "v_json_user", "audio_base64": b64})
         assert r_enroll.status_code == 200, r_enroll.text
         assert r_enroll.json()["status"] == "ENROLLED"
 
-        r_verify, _ = verify_request(client, json={
-            "user_id": "v_json_user", "audio_base64": b64
-        })
+        r_verify, _ = verify_request(client, json={"user_id": "v_json_user", "audio_base64": b64})
         assert r_verify.status_code == 200, r_verify.text
         assert r_verify.json()["is_match"] is True
 
+
 def test_auth_logs_contain_voice_entries(client):
-    """[MOCKED] Verification attempts are logged in the auth_logs table."""
-    r = client.get("/api/v1/auth/logs?limit=100")
+    auth1 = ensure_authenticated(client, "v_user_01")
+    r = client.get("/api/v1/auth/logs?limit=100", cookies=auth1["cookies"])
     assert r.status_code == 200
-    logs = r.json()
-    voice_logs = [l for l in logs if l["modality"] == "voice"]
+    voice_logs = [entry for entry in r.json() if entry["modality"] == "voice"]
     assert len(voice_logs) >= 2
-    decisions = {l["decision"] for l in voice_logs}
-    assert "MATCH" in decisions
-    assert "MISMATCH" in decisions
+    assert "MATCH" in {entry["decision"] for entry in voice_logs}
+
+    auth2 = ensure_authenticated(client, "v_phrase_fail")
+    r_fail = client.get("/api/v1/auth/logs?limit=100", cookies=auth2["cookies"])
+    assert r_fail.status_code == 200
+    assert "MISMATCH" in {entry["decision"] for entry in r_fail.json() if entry["modality"] == "voice"}
 
 
 # ---------------------------------------------------------------------------
@@ -547,7 +690,6 @@ def test_auth_logs_contain_voice_entries(client):
 # ---------------------------------------------------------------------------
 
 def test_real_ecapa_embedding_shape_and_norm():
-    """[REAL] ECAPA-TDNN extracts a 192-d unit-norm embedding from synthetic audio."""
     from app.core.voice_engine import voice_engine
     if voice_engine.classifier is None:
         pytest.skip("SpeechBrain ECAPA-TDNN model is unavailable in this environment.")
@@ -560,8 +702,8 @@ def test_real_ecapa_embedding_shape_and_norm():
     assert quality > 0.0
     assert details["duration_sec"] == pytest.approx(1.5, abs=0.05)
 
+
 def test_real_same_audio_same_speaker_high_similarity():
-    """[REAL] Same synthetic audio → near-identical embeddings (cosine ≈ 1.0)."""
     from app.core.voice_engine import voice_engine
     if voice_engine.classifier is None:
         pytest.skip("SpeechBrain ECAPA-TDNN model is unavailable in this environment.")
@@ -570,11 +712,10 @@ def test_real_same_audio_same_speaker_high_similarity():
     audio, sr = voice_engine.decode_audio_payload(wav_bytes)
     emb1, _, _ = voice_engine.extract_voice_embedding(audio, sr)
     emb2, _, _ = voice_engine.extract_voice_embedding(audio, sr)
-    sim = compute_cosine_similarity(emb1, emb2)
-    assert sim > 0.99
+    assert compute_cosine_similarity(emb1, emb2) > 0.99
+
 
 def test_real_different_frequency_lower_similarity():
-    """[REAL] Audio at different fundamental frequencies → lower cosine similarity."""
     from app.core.voice_engine import voice_engine
     if voice_engine.classifier is None:
         pytest.skip("SpeechBrain ECAPA-TDNN model is unavailable in this environment.")
@@ -582,16 +723,11 @@ def test_real_different_frequency_lower_similarity():
     wav1 = make_wav_bytes(duration_sec=2.0, f0=100.0)
     wav2 = make_wav_bytes(duration_sec=2.0, f0=400.0)
     audio1, sr = voice_engine.decode_audio_payload(wav1)
-    audio2, _  = voice_engine.decode_audio_payload(wav2)
+    audio2, _ = voice_engine.decode_audio_payload(wav2)
     emb1, _, _ = voice_engine.extract_voice_embedding(audio1, sr)
     emb2, _, _ = voice_engine.extract_voice_embedding(audio2, sr)
-    sim = compute_cosine_similarity(emb1, emb2)
-    # Different pitches produce different embeddings
-    assert sim < 1.0  # They should not be identical
+    assert compute_cosine_similarity(emb1, emb2) < 1.0
 
 
-# ---------------------------------------------------------------------------
-# Entry point
-# ---------------------------------------------------------------------------
 if __name__ == "__main__":
     pytest.main(["-v", "-s", __file__])

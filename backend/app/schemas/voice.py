@@ -1,6 +1,7 @@
 from datetime import datetime
-from typing import Optional, Dict, Any
+from typing import Dict, Optional
 from pydantic import BaseModel, Field
+from app.schemas.user import StageStatus
 
 class AudioQualityInfo(BaseModel):
     duration_sec: float = Field(..., description="Duration of processed audio in seconds")
@@ -34,8 +35,10 @@ class VoiceEnrollmentResponse(BaseModel):
     processing_status: str = "SUCCESS"
     model_processing_status: str = "SUCCESS"
     phrase_result: str = "PASS"
+    voice_pad_status: Optional[str] = None
     transcription: Optional[str] = None
     created_at: datetime
+    stages: Optional[Dict[str, StageStatus]] = None
 
 class VoiceVerificationResponse(BaseModel):
     attempt_id: str
@@ -56,9 +59,11 @@ class VoiceVerificationResponse(BaseModel):
     transcription: Optional[str] = None
     phrase_similarity: Optional[float] = None
     phrase_matched: Optional[bool] = None
-    decision: str = "MATCH"
+    voice_pad_status: Optional[str] = None
+    decision: str = "NOT_EVALUATED"
     message: str
     timestamp: datetime
+    stages: Optional[Dict[str, StageStatus]] = None
 
 class ChallengePhraseResponse(BaseModel):
     challenge_id: str

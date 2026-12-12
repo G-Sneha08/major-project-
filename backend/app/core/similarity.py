@@ -1,4 +1,4 @@
-from typing import Tuple, Dict, Any
+from typing import Dict, Any
 import numpy as np
 from app.config import settings
 

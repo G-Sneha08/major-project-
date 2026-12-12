@@ -4,10 +4,10 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 from app.database import engine, Base
-from app.models import user as user_models
 from app.api.face_routes import router as face_router
 from app.api.voice_routes import router as voice_router
 from app.api.system_routes import router as system_router
+from app.api.auth_routes import router as auth_router
 from app.core.face_engine import face_engine
 from app.core.voice_engine import voice_engine
 
@@ -17,12 +17,25 @@ logging.basicConfig(
 )
 logger = logging.getLogger("biometric_auth")
 
+STARTUP_EXCLUDED_TABLES = frozenset({"face_challenges"})
+
+
+def initialize_startup_tables(target_engine=engine) -> None:
+    """Create legacy base tables on startup without auto-creating migration-managed tables."""
+    managed_tables = [
+        table
+        for table_name, table in Base.metadata.tables.items()
+        if table_name not in STARTUP_EXCLUDED_TABLES
+    ]
+    Base.metadata.create_all(bind=target_engine, tables=managed_tables)
+
+
 @asynccontextmanager
-async def lifespan(app: FastAPI):
-    # Startup: create tables
-    logger.info("Initializing database tables...")
-    Base.metadata.create_all(bind=engine)
-    logger.info("Database tables initialized successfully.")
+async def lifespan(_app: FastAPI):
+    # Startup: initialize only pre-migration tables; never auto-create migration-managed tables
+    logger.info("Initializing startup database tables for %s (migration-managed tables excluded)...", _app.title)
+    initialize_startup_tables(engine)
+    logger.info("Database startup table initialization completed safely.")
     
     # Pre-warm InsightFace model (non-blocking - graceful if model files missing)
     logger.info("Pre-warming InsightFace ArcFace models...")
@@ -49,16 +62,17 @@ app = FastAPI(
 # Enable CORS for React frontend
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Allows all origins for local development
+    allow_origins=settings.cors_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "X-CSRF-Token"],
 )
 
 # Register API v1 routes
 app.include_router(face_router, prefix=settings.API_V1_STR)
 app.include_router(voice_router, prefix=settings.API_V1_STR)
 app.include_router(system_router, prefix=settings.API_V1_STR)
+app.include_router(auth_router, prefix=settings.API_V1_STR)
 
 @app.get("/")
 def root():
